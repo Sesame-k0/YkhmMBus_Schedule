@@ -1,0 +1,11 @@
+# Reference photos (contain personal/local photos - never push to GitHub)
+資料/
+*.heic
+*.HEIC
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

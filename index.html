@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>横浜市営バス 行路表ジェネレーター（港北ベース・A6実寸再現）</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Klee+One:wght@600&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">A6</span>
+        <div>
+          <h1>横浜市営バス 行路表</h1>
+          <p class="subtitle">港北営業所ベース・A6横（148mm × 105mm）完全再現プロトタイプ</p>
+        </div>
+      </div>
+
+      <nav class="preset-tabs" id="presetTabs" aria-label="行路表プリセット"></nav>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="toolbar no-print" aria-label="表示と出力オプション">
+      <div class="tool-group">
+        <label class="toggle">
+          <input type="checkbox" id="toggleHandwriting" checked>
+          <span>手書きメモ再現</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="toggleCase">
+          <span>A6ケース風フレーム</span>
+        </label>
+        <label class="toggle" id="estimatedToggleWrap">
+          <input type="checkbox" id="toggleEstimated" checked>
+          <span>値札遮蔽部の推定値</span>
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="toggleGrid">
+          <span>10mm方眼ガイド</span>
+        </label>
+      </div>
+
+      <div class="tool-group actions">
+        <div class="zoom-control" title="画面上の表示倍率">
+          <button type="button" id="zoomOut" aria-label="縮小">−</button>
+          <span id="zoomLabel">100%</span>
+          <button type="button" id="zoomIn" aria-label="拡大">＋</button>
+          <button type="button" id="zoomFit" class="btn-subtle">自動</button>
+        </div>
+        <button type="button" id="btnPrint" class="btn-primary">A6実寸印刷</button>
+        <button type="button" id="btnDownloadSvg" class="btn-secondary">SVG保存</button>
+        <button type="button" id="btnDownloadPng" class="btn-secondary">PNG保存 (300dpi)</button>
+      </div>
+    </section>
+
+    <section class="stage" id="stage">
+      <div class="card-shell" id="cardShell">
+        <div class="paper-sheet" id="paperSheet">
+          <!-- SVG is injected here by renderer.js -->
+        </div>
+        <div class="case-overlay" aria-hidden="true"></div>
+      </div>
+    </section>
+
+    <section class="info-panel no-print" id="infoPanel">
+      <div class="info-grid" id="infoGrid"></div>
+      <p class="info-note" id="infoNote"></p>
+    </section>
+  </main>
+
+  <footer class="footer no-print">
+    <span>ISO A6 Landscape (148mm × 105mm) / ViewBox 1480×1050 (0.1mm/unit)</span>
+    <span>将来的に編集・新規作成ジェネレーター機能を追加予定</span>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,418 @@
+:root {
+  --bg-app: #14181f;
+  --bg-surface: #1c222d;
+  --bg-surface-2: #242c3a;
+  --border-subtle: rgba(255, 255, 255, 0.1);
+  --text-main: #edf1f7;
+  --text-muted: #98a4b8;
+  --accent: #3b82f6;
+  --accent-hover: #2563eb;
+  --radius: 10px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: radial-gradient(circle at 50% 0%, #1d2432 0%, var(--bg-app) 68%);
+  color: var(--text-main);
+  font-family: 'Noto Sans JP', 'BIZ UDPGothic', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Top header */
+.topbar {
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(18, 22, 30, 0.85);
+  backdrop-filter: blur(10px);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+}
+
+.topbar-inner {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #1d4ed8, #0ea5e9);
+  color: #fff;
+  font-weight: 900;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 12px rgba(14, 165, 233, 0.28);
+}
+
+.brand h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* Preset tabs */
+.preset-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.preset-tab {
+  appearance: none;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-muted);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: all 0.15s ease;
+}
+
+.preset-tab:hover {
+  color: var(--text-main);
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.preset-tab.active {
+  background: #25324a;
+  border-color: #60a5fa;
+  color: #fff;
+  box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.35);
+}
+
+.preset-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #fff;
+}
+
+.preset-pill.hol { background: #dc2626; }
+.preset-pill.wkd { background: #334155; }
+.preset-pill.sat { background: #2563eb; }
+
+/* Workspace */
+.workspace {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 18px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* Toolbar */
+.toolbar {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.tool-group {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-main);
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggle input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.toggle.hidden {
+  display: none;
+}
+
+.zoom-control {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.zoom-control button {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  padding: 6px 10px;
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.zoom-control button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.zoom-control .btn-subtle {
+  border-left: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+#zoomLabel {
+  min-width: 48px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.btn-primary,
+.btn-secondary {
+  appearance: none;
+  border-radius: 7px;
+  padding: 7px 13px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn-primary {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: #fff;
+}
+
+.btn-primary:hover {
+  background: var(--accent-hover);
+}
+
+.btn-secondary {
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-main);
+}
+
+.btn-secondary:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: #2c3648;
+}
+
+/* Preview stage */
+.stage {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 26px 16px;
+  min-height: 460px;
+  background:
+    linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px) 0 0 / 24px 24px,
+    #0e1218;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  overflow: auto;
+}
+
+.card-shell {
+  position: relative;
+  display: inline-block;
+  transition: transform 0.16s ease, padding 0.16s ease;
+  transform-origin: center center;
+}
+
+.paper-sheet {
+  width: min(880px, calc(100vw - 76px));
+  aspect-ratio: 148 / 105;
+  background: #ffffff;
+  box-shadow:
+    0 22px 55px rgba(0, 0, 0, 0.55),
+    0 3px 10px rgba(0, 0, 0, 0.35),
+    0 0 0 1px rgba(0, 0, 0, 0.08);
+  border-radius: 1px;
+  overflow: hidden;
+  position: relative;
+}
+
+.paper-sheet svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Optional hard A6 vinyl case look */
+.card-shell.with-case {
+  padding: 18px 20px 20px 20px;
+  background: linear-gradient(155deg, rgba(235, 243, 252, 0.24), rgba(185, 200, 218, 0.11));
+  border: 2px solid rgba(255, 255, 255, 0.36);
+  border-radius: 10px;
+  box-shadow:
+    inset 0 0 0 3px rgba(255, 255, 255, 0.09),
+    inset 0 0 18px rgba(255, 255, 255, 0.14),
+    0 28px 65px rgba(0, 0, 0, 0.65);
+}
+
+.card-shell.with-case .paper-sheet {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+.card-shell .case-overlay {
+  display: none;
+  pointer-events: none;
+}
+
+.card-shell.with-case .case-overlay {
+  display: block;
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background:
+    linear-gradient(118deg, rgba(255,255,255,0.22) 0%, rgba(255,255,255,0.03) 26%, transparent 45%, rgba(255,255,255,0.08) 72%, transparent 86%);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+/* Info panel */
+.info-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  padding: 14px 18px;
+}
+
+.info-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px 16px;
+}
+
+.info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.info-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.info-value {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+  font-variant-numeric: tabular-nums;
+}
+
+.info-note {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.footer {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 0 20px 24px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Exact ISO A6 landscape print stylesheet */
+@page {
+  size: 148mm 105mm;
+  margin: 0;
+}
+
+@media print {
+  html, body {
+    width: 148mm;
+    height: 105mm;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: hidden;
+  }
+
+  .no-print,
+  .case-overlay {
+    display: none !important;
+  }
+
+  .workspace,
+  .stage,
+  .card-shell {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    min-height: 0 !important;
+    transform: none !important;
+    display: block !important;
+  }
+
+  .paper-sheet {
+    width: 148mm !important;
+    height: 105mm !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+  }
+}
