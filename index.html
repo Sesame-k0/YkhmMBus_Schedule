@@ -3,80 +3,86 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>横浜市営バス 行路表ジェネレーター（港北ベース・A6実寸再現）</title>
+  <title>横浜市営バス 行路表</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Klee+One:wght@600&family=Noto+Sans+JP:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&family=Klee+One:wght@600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
+  <style id="dynamicPrintPage">@page { size: 297mm 210mm; margin: 0; }</style>
 </head>
 <body>
   <header class="topbar no-print">
-    <div class="topbar-inner">
-      <div class="brand">
-        <span class="brand-badge">A6</span>
-        <div>
-          <h1>横浜市営バス 行路表</h1>
-          <p class="subtitle">港北営業所ベース・A6横（148mm × 105mm）完全再現プロトタイプ</p>
-        </div>
-      </div>
+    <div class="topbar-left">
+      <span class="app-title">横浜市営バス 行路表</span>
+      <select id="presetSelect" class="ctrl-select" aria-label="プリセット読込"></select>
+      <button type="button" id="btnNew" class="btn">新規</button>
+      <button type="button" id="btnUndo" class="btn" title="元に戻す (Ctrl+Z)">戻す</button>
+    </div>
 
-      <nav class="preset-tabs" id="presetTabs" aria-label="行路表プリセット"></nav>
+    <div class="topbar-center">
+      <div class="page-switcher" id="pageSwitcher" aria-label="面切替"></div>
+    </div>
+
+    <div class="topbar-right">
+      <input type="file" id="jsonFileInput" accept=".json,application/json" hidden>
+      <button type="button" id="btnImportJson" class="btn">JSON読込</button>
+      <button type="button" id="btnExportJson" class="btn">JSON保存</button>
+      <span class="v-sep" aria-hidden="true"></span>
+      <button type="button" id="btnDownloadSvg" class="btn">SVG</button>
+      <button type="button" id="btnDownloadPng" class="btn">PNG</button>
+      <span class="v-sep" aria-hidden="true"></span>
+      <select id="printModeSelect" class="ctrl-select" aria-label="印刷レイアウト">
+        <option value="a4-multi">A4まとめ (4面/枚)</option>
+        <option value="a4-single">A4 (1面/枚)</option>
+        <option value="a6-direct">A6直接</option>
+      </select>
+      <button type="button" id="btnPrint" class="btn btn-solid">印刷</button>
     </div>
   </header>
 
-  <main class="workspace">
-    <section class="toolbar no-print" aria-label="表示と出力オプション">
-      <div class="tool-group">
-        <label class="toggle">
-          <input type="checkbox" id="toggleHandwriting" checked>
-          <span>手書きメモ再現</span>
-        </label>
-        <label class="toggle">
-          <input type="checkbox" id="toggleCase">
-          <span>A6ケース風フレーム</span>
-        </label>
-        <label class="toggle" id="estimatedToggleWrap">
-          <input type="checkbox" id="toggleEstimated" checked>
-          <span>値札遮蔽部の推定値</span>
-        </label>
-        <label class="toggle">
-          <input type="checkbox" id="toggleGrid">
-          <span>10mm方眼ガイド</span>
-        </label>
-      </div>
+  <div id="fontWarning" class="font-warning no-print hidden" role="status">
+    <span>MS Pゴシック未検出のため代替フォント（BIZ UDPGothic）で表示しています。実物と字形・字幅が異なる場合があります。</span>
+    <button type="button" id="btnCloseFontWarning" class="btn-icon" aria-label="閉じる">×</button>
+  </div>
 
-      <div class="tool-group actions">
-        <div class="zoom-control" title="画面上の表示倍率">
-          <button type="button" id="zoomOut" aria-label="縮小">−</button>
-          <span id="zoomLabel">100%</span>
-          <button type="button" id="zoomIn" aria-label="拡大">＋</button>
-          <button type="button" id="zoomFit" class="btn-subtle">自動</button>
+  <div class="app-body no-print">
+    <main class="preview-pane">
+      <div class="stage" id="stage">
+        <div class="card-shell" id="cardShell">
+          <div class="paper-sheet" id="paperSheet"></div>
         </div>
-        <button type="button" id="btnPrint" class="btn-primary">A6実寸印刷</button>
-        <button type="button" id="btnDownloadSvg" class="btn-secondary">SVG保存</button>
-        <button type="button" id="btnDownloadPng" class="btn-secondary">PNG保存 (300dpi)</button>
       </div>
-    </section>
 
-    <section class="stage" id="stage">
-      <div class="card-shell" id="cardShell">
-        <div class="paper-sheet" id="paperSheet">
-          <!-- SVG is injected here by renderer.js -->
+      <div class="statusbar">
+        <div class="status-left">
+          <span class="mono-meta">A6 (148×105mm)</span>
+          <span class="v-sep"></span>
+          <label class="chk"><input type="checkbox" id="toggleHandwriting" checked>手書き</label>
+          <label class="chk"><input type="checkbox" id="toggleCase">ケース枠</label>
+          <label class="chk" id="estimatedToggleWrap"><input type="checkbox" id="toggleEstimated" checked>推定値</label>
+          <label class="chk"><input type="checkbox" id="toggleGrid">10mm方眼</label>
         </div>
-        <div class="case-overlay" aria-hidden="true"></div>
+        <div class="status-right">
+          <button type="button" id="zoomOut" class="btn-xs">−</button>
+          <span id="zoomLabel" class="zoom-label">100%</span>
+          <button type="button" id="zoomIn" class="btn-xs">＋</button>
+          <button type="button" id="zoomFit" class="btn-xs">Fit</button>
+        </div>
       </div>
-    </section>
+    </main>
 
-    <section class="info-panel no-print" id="infoPanel">
-      <div class="info-grid" id="infoGrid"></div>
-      <p class="info-note" id="infoNote"></p>
-    </section>
-  </main>
+    <aside class="editor-pane" aria-label="行路表編集">
+      <nav class="editor-tabs" id="editorTabs">
+        <button type="button" data-tab="meta" class="tab-btn active">基本</button>
+        <button type="button" data-tab="stations" class="tab-btn">停留所</button>
+        <button type="button" data-tab="trips" class="tab-btn">便</button>
+        <button type="button" data-tab="turnarounds" class="tab-btn">折返し</button>
+      </nav>
+      <div class="editor-content" id="editorContent"></div>
+    </aside>
+  </div>
 
-  <footer class="footer no-print">
-    <span>ISO A6 Landscape (148mm × 105mm) / ViewBox 1480×1050 / ダイヤグラム本体フォント: MS PGothic（Windows推奨）</span>
-    <span>将来的に編集・新規作成ジェネレーター機能を追加予定</span>
-  </footer>
+  <div id="printContainer" class="print-only" aria-hidden="true"></div>
 
   <script type="module" src="js/main.js"></script>
 </body>
