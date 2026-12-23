@@ -40,9 +40,7 @@ function scaledText(opts) {
   const fontFamily =
     font === 'handwriting'
       ? "'Klee One', 'Yu Kyo', cursive, sans-serif"
-      : font === 'num'
-        ? "'Noto Sans JP', 'BIZ UDPGothic', 'MS PGothic', sans-serif"
-        : "'BIZ UDPGothic', 'MS PGothic', 'Noto Sans JP', sans-serif";
+      : "'MS PGothic', 'ＭＳ Ｐゴシック', sans-serif";
 
   const g = el('g', {
     transform: `translate(${x}, ${y}) scale(${scaleX}, 1)`,
@@ -282,13 +280,13 @@ export function renderScheduleSVG(schedule, options = {}) {
     headerG.appendChild(
       scaledText({
         text: meta.slogan,
-        x: 210,
+        x: 214,
         y: 72,
         size: 38,
-        weight: 700,
+        weight: 400,
         color: '#cb3830',
-        scaleX: 0.98,
-        letterSpacing: 2.2,
+        scaleX: 1.0,
+        letterSpacing: 2.5,
       })
     );
   }
@@ -297,33 +295,33 @@ export function renderScheduleSVG(schedule, options = {}) {
   headerG.appendChild(
     scaledText({
       text: meta.routeNumber,
-      x: 205,
-      y: 145,
-      size: 77,
-      weight: 700,
+      x: 207,
+      y: 146,
+      size: 82,
+      weight: 400,
       color: '#111417',
-      scaleX: 0.88,
-      font: 'num',
+      scaleX: 1.04,
       letterSpacing: 3,
+      strokeWidth: 0.5,
     })
   );
   headerG.appendChild(
     scaledText({
       text: '系',
-      x: 282,
+      x: 284,
       y: 124,
       size: 24,
-      weight: 700,
+      weight: 400,
       color: '#111417',
     })
   );
   headerG.appendChild(
     scaledText({
       text: '統',
-      x: 306,
+      x: 308,
       y: 147,
       size: 24,
-      weight: 700,
+      weight: 400,
       color: '#111417',
     })
   );
@@ -341,14 +339,13 @@ export function renderScheduleSVG(schedule, options = {}) {
   headerG.appendChild(
     scaledText({
       text: meta.runNumber,
-      x: 560,
-      y: 117,
-      size: 68,
-      weight: 500,
+      x: 562,
+      y: 121,
+      size: 78,
+      weight: 400,
       color: '#ffffff',
-      scaleX: 1.06,
-      font: 'num',
-      letterSpacing: 7,
+      scaleX: 1.05,
+      letterSpacing: 3,
     })
   );
 
@@ -372,11 +369,11 @@ export function renderScheduleSVG(schedule, options = {}) {
     scaledText({
       text: meta.dayType,
       x: 824.5,
-      y: 93,
-      size: 64,
-      weight: 700,
+      y: 95,
+      size: 76,
+      weight: 400,
       color: '#ffffff',
-      scaleX: 0.96,
+      scaleX: 1.0,
     })
   );
 
@@ -385,25 +382,24 @@ export function renderScheduleSVG(schedule, options = {}) {
     headerG.appendChild(
       scaledText({
         text: '総距離',
-        x: 770,
+        x: 768,
         y: 142,
         size: 25,
-        weight: 700,
+        weight: 400,
         color: '#111417',
-        scaleX: 0.92,
+        scaleX: 0.96,
         anchor: 'start',
       })
     );
     headerG.appendChild(
       scaledText({
         text: String(meta.totalDistance),
-        x: 882,
+        x: 886,
         y: 142,
-        size: 26,
-        weight: 500,
+        size: 27,
+        weight: 400,
         color: '#111417',
-        scaleX: 0.84,
-        font: 'num',
+        scaleX: 1.0,
         anchor: 'end',
       })
     );
@@ -413,15 +409,14 @@ export function renderScheduleSVG(schedule, options = {}) {
   headerG.appendChild(
     scaledText({
       text: meta.code,
-      x: 1036,
-      y: 84,
-      size: 46,
+      x: 1044,
+      y: 86,
+      size: 49,
       weight: 700,
       color: '#111417',
-      scaleX: 0.81,
-      font: 'num',
-      letterSpacing: 0.5,
-      strokeWidth: 0.4,
+      scaleX: 0.86,
+      letterSpacing: 0,
+      strokeWidth: 0.5,
     })
   );
 
@@ -433,9 +428,9 @@ export function renderScheduleSVG(schedule, options = {}) {
         x: 936,
         y: 142,
         size: 25,
-        weight: 700,
+        weight: 400,
         color: '#111417',
-        scaleX: 0.96,
+        scaleX: 1.0,
         anchor: 'start',
       })
     );
@@ -444,11 +439,10 @@ export function renderScheduleSVG(schedule, options = {}) {
         text: String(meta.workMinutes),
         x: 1114,
         y: 142,
-        size: 26,
-        weight: 500,
+        size: 27,
+        weight: 400,
         color: '#111417',
-        scaleX: 0.84,
-        font: 'num',
+        scaleX: 1.0,
         anchor: 'end',
       })
     );
@@ -470,10 +464,10 @@ export function renderScheduleSVG(schedule, options = {}) {
         text: row.label,
         x: 1152,
         y: row.y,
-        size: 22,
-        weight: 500,
+        size: 23,
+        weight: 400,
         color: '#111417',
-        scaleX: 0.88,
+        scaleX: 0.94,
         anchor: 'start',
       })
     );
@@ -493,10 +487,10 @@ export function renderScheduleSVG(schedule, options = {}) {
           text: String(valStr),
           x: 1344,
           y: row.y,
-          size: 24,
-          weight: 500,
+          size: 26,
+          weight: 400,
           color: valColor,
-          scaleX: 0.78,
+          scaleX: 0.96,
           anchor: 'end',
         })
       );
@@ -519,11 +513,11 @@ export function renderScheduleSVG(schedule, options = {}) {
     scaledText({
       text: String(meta.page),
       x: 1394,
-      y: 73,
-      size: 36,
-      weight: 500,
+      y: 74,
+      size: 40,
+      weight: 400,
       color: '#111417',
-      scaleX: 0.84,
+      scaleX: 1.0,
     })
   );
   // Diagonal slash
@@ -543,11 +537,11 @@ export function renderScheduleSVG(schedule, options = {}) {
       scaledText({
         text: String(meta.totalPages),
         x: 1394,
-        y: 141,
-        size: 36,
-        weight: 500,
+        y: 142,
+        size: 40,
+        weight: 400,
         color: totalPagesEst ? '#556070' : '#111417',
-        scaleX: 0.84,
+        scaleX: 1.0,
       })
     );
   }
@@ -733,9 +727,9 @@ export function renderScheduleSVG(schedule, options = {}) {
         x: b.x,
         y: b.y + (b.dy ?? 12),
         size: b.size ?? 35,
-        weight: 500,
+        weight: 400,
         color: b.color || '#ffffff',
-        scaleX: b.scaleX ?? 0.82,
+        scaleX: b.scaleX ?? 0.96,
       })
     );
   }
@@ -799,6 +793,7 @@ export function renderScheduleSVG(schedule, options = {}) {
             color: ln.color ?? '#111417',
             scaleX: ln.scaleX ?? 0.9,
             anchor: ln.anchor ?? 'middle',
+            letterSpacing: ln.letterSpacing ?? 0,
           })
         );
       });
@@ -840,10 +835,9 @@ export function renderScheduleSVG(schedule, options = {}) {
         x: c.x,
         y: c.y + (c.dy ?? 11),
         size: c.size ?? 32,
-        weight: c.weight ?? 500,
+        weight: c.weight ?? 400,
         color: c.textColor ?? '#111417',
-        scaleX: c.scaleX ?? 0.82,
-        font: 'num',
+        scaleX: c.scaleX ?? 1.0,
       })
     );
   }
@@ -884,11 +878,10 @@ export function renderScheduleSVG(schedule, options = {}) {
         size: tm.size ?? 44,
         weight: tm.weight ?? 700,
         color: tm.color ?? '#111417',
-        scaleX: tm.scaleX ?? 0.72,
+        scaleX: tm.scaleX ?? 0.9,
         anchor: tm.anchor ?? 'middle',
-        font: 'num',
         letterSpacing: tm.letterSpacing ?? 0,
-        strokeWidth: tm.strokeWidth ?? (tm.weight >= 700 ? 0.65 : 0),
+        strokeWidth: tm.strokeWidth ?? (tm.weight >= 700 ? 0.55 : 0),
       })
     );
   }
