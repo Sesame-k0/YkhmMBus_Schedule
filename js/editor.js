@@ -13,6 +13,7 @@ import {
   calcTurnaroundMinutes,
   createBlankPage,
 } from './schema.js';
+import { resolveTurnaroundStyle } from './renderer.js';
 
 const LINE_SWATCHES = [
   { label: '黒', value: '#16181a' },
@@ -396,6 +397,7 @@ export function createEditor(container, store) {
   function renderStationsTab() {
     const page = store.getPage();
     const stations = page.stations || [];
+    const selStId = store.getSelectedStationId();
 
     container.innerHTML = `
       <div class="sec">
@@ -407,7 +409,7 @@ export function createEditor(container, store) {
           ${stations
             .map(
               (st, idx) => `
-            <div class="item-box" data-st-idx="${idx}">
+            <div class="item-box ${st.id === selStId ? 'selected' : ''}" data-st-idx="${idx}">
               <div class="item-head">
                 <span class="item-title">#${idx + 1} ${esc(st.label || '(無記名ライン)')}</span>
                 <div class="item-actions">
@@ -484,6 +486,15 @@ export function createEditor(container, store) {
 
     container.querySelectorAll('[data-st-idx]').forEach((box) => {
       const idx = parseInt(box.dataset.stIdx, 10);
+      const head = box.querySelector('.item-head');
+      if (head) {
+        head.style.cursor = 'pointer';
+        head.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          const st = store.getPage().stations[idx];
+          if (st) store.setSelectedStationId(st.id);
+        });
+      }
 
       box.querySelectorAll('[data-st-act]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -787,8 +798,10 @@ export function createEditor(container, store) {
             <label>発車前三角</label>
             <select class="field-select" id="trTriDir">
               <option value="none" ${!tri.dir || tri.dir === 'none' ? 'selected' : ''}>なし</option>
-              <option value="up" ${tri.dir === 'up' ? 'selected' : ''}>△ 上向き</option>
-              <option value="down" ${tri.dir === 'down' ? 'selected' : ''}>▽ 下向き</option>
+              <option value="up-red" ${tri.dir === 'up' && tri.color !== 'black' ? 'selected' : ''}>△ 赤枠</option>
+              <option value="down-red" ${tri.dir === 'down' && tri.color !== 'black' ? 'selected' : ''}>▽ 赤枠</option>
+              <option value="up-black" ${tri.dir === 'up' && tri.color === 'black' ? 'selected' : ''}>△ 黒枠</option>
+              <option value="down-black" ${tri.dir === 'down' && tri.color === 'black' ? 'selected' : ''}>▽ 黒枠</option>
             </select>
           </div>
           <div class="field">
@@ -1055,7 +1068,15 @@ export function createEditor(container, store) {
         if (!t) return;
         if (!t.departure) t.departure = {};
         if (!t.departure.triangle) t.departure.triangle = { dir: 'none', text: '2' };
-        t.departure.triangle.dir = e.target.value;
+        const val = e.target.value;
+        if (val === 'none') {
+          t.departure.triangle.dir = 'none';
+        } else {
+          const [dir, color] = val.split('-');
+          t.departure.triangle.dir = dir;
+          t.departure.triangle.color = color || 'red';
+          delete t.departure.triangle.stroke;
+        }
         delete t.departure.triangle.x;
         delete t.departure.triangle.y;
       }, { reason: 'live' });
@@ -1119,12 +1140,19 @@ export function createEditor(container, store) {
   }
 
   // =========================================================================
-  // TAB 4: 折返し（丸囲み時分＋前後便からの補助計算）
+  // TAB 4: 折返し（丸・三角＋前後便からの補助計算）
   // =========================================================================
   function renderTurnaroundsTab() {
     const page = store.getPage();
     const list = page.turnarounds || [];
     const trips = page.trips || [];
+    const selTaId = store.getSelectedTurnaroundId();
+
+    const styleSymbol = (st) => {
+      if (st === 'tri-up-red' || st === 'tri-up-black') return '△';
+      if (st === 'tri-down-red' || st === 'tri-down-black') return '▽';
+      return '○';
+    };
 
     const tripOptions = (selectedId) =>
       `<option value="">(指定なし)</option>` +
@@ -1135,16 +1163,19 @@ export function createEditor(container, store) {
     container.innerHTML = `
       <div class="sec">
         <div class="sec-head">
-          <span class="sec-title">折返し丸囲み (${list.length})</span>
+          <span class="sec-title">折返し表記 (${list.length})</span>
           <button type="button" class="btn-xs" id="btnAddTurn">+ 追加</button>
         </div>
         <div class="list-stack">
           ${list
-            .map(
-              (ta, idx) => `
-            <div class="item-box" data-ta-idx="${idx}">
+            .map((ta, idx) => {
+              const sk = resolveTurnaroundStyle(ta);
+              const sym = styleSymbol(sk);
+              const isTri = sk.startsWith('tri-');
+              return `
+            <div class="item-box ${ta.id === selTaId ? 'selected' : ''}" data-ta-idx="${idx}">
               <div class="item-head">
-                <span class="item-title">#${idx + 1} ○${esc(ta.text || '--')}</span>
+                <span class="item-title">#${idx + 1} ${sym}${esc(ta.text || '--')}</span>
                 <button type="button" class="btn-xs btn-danger" data-ta-del="${idx}">×</button>
               </div>
               <div class="grid-2">
@@ -1152,14 +1183,18 @@ export function createEditor(container, store) {
                   <label>折返し時分 (任意入力可)</label>
                   <div class="input-row">
                     <input class="field-input" data-ta-field="text" value="${esc(ta.text || '')}">
-                    <button type="button" class="btn-xs" data-ta-calc="${idx}" title="次便発 − 前便着 (−△控除)">算出</button>
+                    <button type="button" class="btn-xs" data-ta-calc="${idx}" title="次便発 − 前便着">算出</button>
                   </div>
                 </div>
                 <div class="field">
-                  <label>スタイル</label>
+                  <label>形状・色</label>
                   <select class="field-select" data-ta-field="style">
-                    <option value="white" ${ta.style !== 'yellow' ? 'selected' : ''}>白丸 (通常)</option>
-                    <option value="yellow" ${ta.style === 'yellow' ? 'selected' : ''}>黄丸 (長時間休憩)</option>
+                    <option value="circle-white" ${sk === 'circle-white' ? 'selected' : ''}>○ 白丸 (黒枠)</option>
+                    <option value="circle-yellow" ${sk === 'circle-yellow' ? 'selected' : ''}>○ 黄丸 (長時間休憩)</option>
+                    <option value="tri-up-red" ${sk === 'tri-up-red' ? 'selected' : ''}>△ 上向き三角 (赤枠)</option>
+                    <option value="tri-down-red" ${sk === 'tri-down-red' ? 'selected' : ''}>▽ 下向き三角 (赤枠)</option>
+                    <option value="tri-up-black" ${sk === 'tri-up-black' ? 'selected' : ''}>△ 上向き三角 (黒枠)</option>
+                    <option value="tri-down-black" ${sk === 'tri-down-black' ? 'selected' : ''}>▽ 下向き三角 (黒枠)</option>
                   </select>
                 </div>
               </div>
@@ -1183,19 +1218,23 @@ export function createEditor(container, store) {
                   <input class="field-input" type="number" step="0.5" data-ta-field="yMm" value="${toMm(ta.y)}">
                 </div>
                 <div class="field">
-                  <label>半径 (mm)</label>
-                  <input class="field-input" type="number" step="0.5" data-ta-field="rMm" value="${toMm(ta.r ?? 25)}">
+                  <label>${isTri ? 'サイズ (mm)' : '半径 (mm)'}</label>
+                  <input class="field-input" type="number" step="0.5" data-ta-field="rMm" value="${toMm(ta.r ?? (isTri ? 22 : 25))}">
                 </div>
               </div>
+              <div class="inline-opts" style="margin-top:4px;">
+                <label class="chk"><input type="checkbox" data-ta-field="deductTri" ${ta.deductTri !== false && !isTri ? 'checked' : ''}>算出時に次便△分を控除</label>
+              </div>
             </div>
-          `
-            )
+          `;
+            })
             .join('')}
         </div>
       </div>
     `;
 
     container.querySelector('#btnAddTurn').addEventListener('click', () => {
+      const newId = genId('ta');
       store.mutate((d, p) => {
         const t1 = p.trips[Math.max(0, p.trips.length - 2)];
         const t2 = p.trips[p.trips.length - 1];
@@ -1203,48 +1242,73 @@ export function createEditor(container, store) {
         const stMap = new Map(p.stations.map((s) => [s.id, s]));
         const y = t1 ? (stMap.get(t1.toStationId)?.y ?? 930) : 930;
         p.turnarounds.push({
-          id: genId('ta'),
+          id: newId,
           text: '15',
           x,
           y,
           r: 25,
-          style: 'white',
+          style: 'circle-white',
+          deductTri: true,
           fromTripId: t1?.id || '',
           toTripId: t2 && t2 !== t1 ? t2.id : '',
         });
       });
+      store.setSelectedTurnaroundId(newId);
     });
 
     container.querySelectorAll('[data-ta-idx]').forEach((box) => {
       const idx = parseInt(box.dataset.taIdx, 10);
+      const head = box.querySelector('.item-head');
+      if (head) {
+        head.style.cursor = 'pointer';
+        head.addEventListener('click', (e) => {
+          if (e.target.closest('button')) return;
+          const ta = store.getPage().turnarounds[idx];
+          if (ta) store.setSelectedTurnaroundId(ta.id);
+        });
+      }
       box.querySelectorAll('[data-ta-field]').forEach((el) => {
         const field = el.dataset.taField;
-        const evt = el.tagName === 'SELECT' ? 'change' : 'input';
+        const evt = el.tagName === 'SELECT' || el.type === 'checkbox' ? 'change' : 'input';
         el.addEventListener(evt, () => {
-          store.mutate((d, p) => {
-            const ta = p.turnarounds[idx];
-            if (!ta) return;
-            if (field === 'text') {
-              ta.text = el.value;
-              const h = box.querySelector('.item-title');
-              if (h) h.textContent = `#${idx + 1} ○${el.value || '--'}`;
-            } else if (field === 'style') {
-              ta.style = el.value;
-              delete ta.fill;
-              delete ta.stroke;
-              delete ta.textColor;
-            } else if (field === 'fromTripId' || field === 'toTripId') {
-              ta[field] = el.value;
-            } else if (field === 'xMm') {
-              ta.x = fromMm(el.value, ta.x);
-            } else if (field === 'yMm') {
-              ta.y = fromMm(el.value, ta.y);
-            } else if (field === 'rMm') {
-              ta.r = fromMm(el.value, 25);
-              delete ta.size;
-              delete ta.dy;
-            }
-          }, { recordUndo: false, reason: 'live' });
+          const needRerender = field === 'style';
+          store.mutate(
+            (d, p) => {
+              const ta = p.turnarounds[idx];
+              if (!ta) return;
+              if (field === 'text') {
+                ta.text = el.value;
+                const h = box.querySelector('.item-title');
+                if (h) h.textContent = `#${idx + 1} ${styleSymbol(resolveTurnaroundStyle(ta))}${el.value || '--'}`;
+              } else if (field === 'style') {
+                ta.style = el.value;
+                delete ta.fill;
+                delete ta.stroke;
+                delete ta.textColor;
+                if (el.value.startsWith('tri-')) {
+                  ta.r = 22;
+                  ta.deductTri = false;
+                } else if (el.value === 'circle-yellow') {
+                  ta.r = 36;
+                } else {
+                  ta.r = 25;
+                }
+              } else if (field === 'fromTripId' || field === 'toTripId') {
+                ta[field] = el.value;
+              } else if (field === 'deductTri') {
+                ta.deductTri = el.checked;
+              } else if (field === 'xMm') {
+                ta.x = fromMm(el.value, ta.x);
+              } else if (field === 'yMm') {
+                ta.y = fromMm(el.value, ta.y);
+              } else if (field === 'rMm') {
+                ta.r = fromMm(el.value, 25);
+                delete ta.size;
+                delete ta.dy;
+              }
+            },
+            { recordUndo: needRerender, reason: needRerender ? 'doc' : 'live' }
+          );
         });
       });
     });
@@ -1261,7 +1325,8 @@ export function createEditor(container, store) {
           const arrStr = tFrom.arrival?.text;
           const depStr = tTo.departure?.text;
           const tri = tTo.departure?.triangle;
-          const deduct = tri && tri.dir && tri.dir !== 'none' ? parseInt(tri.text || '0', 10) || 0 : 0;
+          const useDeduct = ta.deductTri !== false && !resolveTurnaroundStyle(ta).startsWith('tri-');
+          const deduct = useDeduct && tri && tri.dir && tri.dir !== 'none' ? parseInt(tri.text || '0', 10) || 0 : 0;
           const mins = calcTurnaroundMinutes(arrStr, depStr, deduct);
           if (mins !== null) ta.text = String(mins);
         });

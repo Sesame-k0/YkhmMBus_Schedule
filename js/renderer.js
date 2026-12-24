@@ -1,12 +1,65 @@
 /**
- * 横浜市営バス 行路表（港北営業所ベース）SVGレンダリングエンジン v2
+ * 横浜市営バス 行路表（港北営業所ベース）SVGレンダリングエンジン v2.1
  * - 複数面（pages[]）構造・構造化便（trips[]）対応
- * - ローカル MS PGothic 優先 / 非搭載時は BIZ UDPGothic へフォールバック
+ * - 行路番号の縦横比維持オートフィット（全角3文字以上対応）
+ * - 線下部・線上部の時刻マージン改善
+ * - 折返し図形: 白丸・黄丸・赤三角(上下)・黒三角(上下)
+ * - ビューワ上の軸固定ドラッグ用ヒット領域・ハンドル出力（forExport時は除外）
  * - 座標系: viewBox="0 0 1480 1050" (ISO A6横 148.0mm × 105.0mm, 10 units = 1mm)
  */
 import { getDiagramFontFamily } from './fontDetect.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
+let measureCtx = null;
+
+function getMeasureCtx() {
+  if (!measureCtx && typeof document !== 'undefined') {
+    const c = document.createElement('canvas');
+    measureCtx = c.getContext('2d');
+  }
+  return measureCtx;
+}
+
+/**
+ * 行路番号文字列の横幅を実測し、枠内に収まるフォントサイズを縦横比不変で算出
+ */
+function computeRunNumberMetrics(text, diagramFont, boxW = 228, boxY = 55, boxH = 76) {
+  const str = String(text ?? '');
+  const baseSize = 78;
+  const baseScaleX = 1.05;
+  const baseSpacing = 3;
+  const maxInnerW = boxW - 18; // 左右9px余白
+
+  if (!str) {
+    return { size: baseSize, scaleX: baseScaleX, letterSpacing: baseSpacing, y: 121 };
+  }
+
+  let measuredW = 0;
+  const ctx = getMeasureCtx();
+  if (ctx) {
+    ctx.font = `400 ${baseSize}px ${diagramFont}`;
+    measuredW = ctx.measureText(str).width;
+  } else {
+    // Fallback heuristic if canvas unavailable
+    for (const ch of [...str]) {
+      measuredW += ch.charCodeAt(0) > 0x7f ? baseSize : baseSize * 0.56;
+    }
+  }
+
+  const charCount = [...str].length;
+  const totalBaseW = (measuredW + Math.max(0, charCount - 1) * baseSpacing) * baseScaleX;
+
+  if (totalBaseW <= maxInnerW) {
+    return { size: baseSize, scaleX: baseScaleX, letterSpacing: baseSpacing, y: 121, isFitted: false };
+  }
+
+  const ratio = maxInnerW / totalBaseW;
+  const fittedSize = Math.max(18, Math.floor(baseSize * ratio * 10) / 10);
+  const fittedSpacing = +(baseSpacing * ratio).toFixed(2);
+  const centerY = boxY + boxH / 2;
+  const fittedY = +(centerY + fittedSize * 0.36).toFixed(1);
+  return { size: fittedSize, scaleX: baseScaleX, letterSpacing: fittedSpacing, y: fittedY, isFitted: true };
+}
 
 function el(tag, attrs = {}, textContent = null) {
   const node = document.createElementNS(SVG_NS, tag);
@@ -129,40 +182,57 @@ function drawDoubleSegment(seg, color, lineWidth = 4.5, gap = 10.2) {
 }
 
 function drawTriangle(tri, scaledText) {
-  const { dir = 'up', x, y, w = 42, h = 44, text = '2', stroke = '#d2322d', fill = '#ffffff' } = tri;
+  const {
+    dir = 'up',
+    x,
+    y,
+    w = 42,
+    h = 44,
+    text = '2',
+    stroke = '#d2322d',
+    textColor = null,
+    fill = '#ffffff',
+    strokeWidth = 2.2,
+    fontSize = null,
+    scaleX = 0.9,
+  } = tri;
+
   const g = el('g');
   const hw = w / 2;
   const hh = h / 2;
+  const sz = fontSize ?? Math.max(16, Math.round(h * 0.54));
   let points;
   let textY;
+
   if (dir === 'up') {
     points = `${x},${y - hh} ${x + hw},${y + hh} ${x - hw},${y + hh}`;
-    textY = y + hh - 7;
+    textY = y + hh - Math.round(h * 0.16);
   } else {
     points = `${x - hw},${y - hh} ${x + hw},${y - hh} ${x},${y + hh}`;
-    textY = y - hh + 24;
+    textY = y - hh + Math.round(h * 0.55);
   }
 
   g.appendChild(
     el('polygon', {
       points,
       fill,
-      'fill-opacity': 0.92,
+      'fill-opacity': 0.94,
       stroke,
-      'stroke-width': 2.2,
+      'stroke-width': strokeWidth,
       'stroke-linejoin': 'miter',
     })
   );
-  if (text) {
+
+  if (text !== undefined && text !== null && String(text) !== '') {
     g.appendChild(
       scaledText({
         text: String(text),
         x,
         y: textY,
-        size: 24,
+        size: sz,
         weight: 400,
-        color: stroke,
-        scaleX: 0.9,
+        color: textColor || stroke,
+        scaleX,
       })
     );
   }
@@ -170,7 +240,7 @@ function drawTriangle(tri, scaledText) {
 }
 
 function buildGridOverlay() {
-  const g = el('g', { id: 'grid-overlay', opacity: 0.45 });
+  const g = el('g', { id: 'grid-overlay', opacity: 0.45, 'pointer-events': 'none' });
   for (let x = 0; x <= 1480; x += 50) {
     const major = x % 100 === 0;
     g.appendChild(
@@ -218,9 +288,6 @@ function buildGridOverlay() {
   return g;
 }
 
-/**
- * 構造化された便(trip)から描画セグメント配列を計算
- */
 export function computeTripSegments(trip, stationMap) {
   const fromSt = stationMap.get(trip.fromStationId);
   const toSt = stationMap.get(trip.toStationId);
@@ -229,7 +296,6 @@ export function computeTripSegments(trip, stationMap) {
   const xStart = Number(trip.xStart ?? 450);
   const xEnd = Number(trip.xEnd ?? 470);
 
-  // V字折返し（例: 38系統 荒立廻り）
   if (trip.vTurn && trip.vTurn.enabled) {
     const viaSt = stationMap.get(trip.vTurn.viaStationId);
     const yMid = trip.vTurn.yMid ?? (viaSt ? viaSt.y : Math.min(yFrom, yTo) - 160);
@@ -240,7 +306,6 @@ export function computeTripSegments(trip, stationMap) {
     ];
   }
 
-  // N字 / 逆N字迂回（例: 84系統 新子安駅迂回）
   if (trip.zigzag && trip.zigzag.enabled) {
     const z = trip.zigzag;
     const upward = yFrom > yTo;
@@ -269,14 +334,10 @@ export function computeTripSegments(trip, stationMap) {
     }
   }
 
-  // 通常直線または回送点線
   const pad = trip.kind === 'dotted' ? (yTo > yFrom ? 2 : -2) : 0;
   return [{ x1: xStart, y1: yFrom + pad, x2: xEnd, y2: yTo - pad }];
 }
 
-/**
- * セグメント群から、指定Y座標における主軸Xを補間取得
- */
 function interpolateXAtY(segments, y, preferIndex = null) {
   if (!segments || segments.length === 0) return 500;
   if (preferIndex !== null && segments[preferIndex]) {
@@ -288,7 +349,6 @@ function interpolateXAtY(segments, y, preferIndex = null) {
     }
     return (s.x1 + s.x2) / 2;
   }
-  // 複数セグメント（N字など）の場合は最長スパン（メイン区間）を優先してY範囲内にヒットするものを探す
   const ordered = [...segments].sort((a, b) => Math.abs(b.y2 - b.y1) - Math.abs(a.y2 - a.y1));
   for (const s of ordered) {
     const minY = Math.min(s.y1, s.y2) - 8;
@@ -307,8 +367,15 @@ function interpolateXAtY(segments, y, preferIndex = null) {
 }
 
 /**
- * 行路表ドキュメントの指定ページを SVG へレンダリング
+ * 折返しスタイルの正規化（後方互換: 'white' / 'yellow' も解釈）
  */
+export function resolveTurnaroundStyle(c) {
+  const s = c.style || 'circle-white';
+  if (s === 'white') return 'circle-white';
+  if (s === 'yellow') return 'circle-yellow';
+  return s;
+}
+
 export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
   const {
     showHandwriting = true,
@@ -316,12 +383,13 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     showGrid = false,
     hasMsPGothic = true,
     selectedTripId = null,
+    selectedStationId = null,
+    selectedTurnaroundId = null,
     forExport = false,
   } = options;
 
   const diagramFont = getDiagramFontFamily(hasMsPGothic);
   const { scaledText, verticalText } = createTextFactory(diagramFont);
-  // BIZ UDPGothic fallback has wider half-width numerals than MS PGothic; apply slight horizontal fit
   const numFit = hasMsPGothic ? 1.0 : 0.82;
 
   const page = doc.pages[pageIndex] || doc.pages[0];
@@ -366,7 +434,6 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     );
   }
 
-  // Route number + stepped 系統
   headerG.appendChild(
     scaledText({
       text: String(meta.routeNumber ?? ''),
@@ -387,20 +454,22 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     scaledText({ text: '統', x: 308, y: 147, size: 24, weight: 400, color: '#111417' })
   );
 
-  // Run number badge
+  // Run number badge (auto-fit font size preserving aspect ratio for 3+ full-width chars)
+  const runBox = { x: 445, y: 55, w: 228, h: 76 };
   headerG.appendChild(
-    el('rect', { x: 445, y: 55, width: 228, height: 76, fill: '#2b2f34' })
+    el('rect', { x: runBox.x, y: runBox.y, width: runBox.w, height: runBox.h, fill: '#2b2f34' })
   );
+  const runMetrics = computeRunNumberMetrics(meta.runNumber, diagramFont, runBox.w, runBox.y, runBox.h);
   headerG.appendChild(
     scaledText({
       text: String(meta.runNumber ?? ''),
-      x: 562,
-      y: 121,
-      size: 78,
+      x: runMetrics.isFitted ? runBox.x + runBox.w / 2 : runBox.x + runBox.w / 2 + 3,
+      y: runMetrics.y,
+      size: runMetrics.size,
       weight: 400,
       color: '#ffffff',
-      scaleX: 1.05,
-      letterSpacing: 3,
+      scaleX: runMetrics.scaleX,
+      letterSpacing: runMetrics.letterSpacing,
     })
   );
 
@@ -422,35 +491,15 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     })
   );
 
-  // Total distance
   if (meta.totalDistance !== undefined && meta.totalDistance !== null && String(meta.totalDistance) !== '') {
     headerG.appendChild(
-      scaledText({
-        text: '総距離',
-        x: 768,
-        y: 142,
-        size: 25,
-        weight: 400,
-        color: '#111417',
-        scaleX: 0.96,
-        anchor: 'start',
-      })
+      scaledText({ text: '総距離', x: 768, y: 142, size: 25, weight: 400, color: '#111417', scaleX: 0.96, anchor: 'start' })
     );
     headerG.appendChild(
-      scaledText({
-        text: String(meta.totalDistance),
-        x: 886,
-        y: 142,
-        size: 27,
-        weight: 400,
-        color: '#111417',
-        scaleX: 1.0,
-        anchor: 'end',
-      })
+      scaledText({ text: String(meta.totalDistance), x: 886, y: 142, size: 27, weight: 400, color: '#111417', scaleX: 1.0, anchor: 'end' })
     );
   }
 
-  // Management code
   if (meta.code) {
     headerG.appendChild(
       scaledText({
@@ -467,35 +516,15 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     );
   }
 
-  // Work minutes
   if (meta.workMinutes !== undefined && meta.workMinutes !== null && String(meta.workMinutes) !== '') {
     headerG.appendChild(
-      scaledText({
-        text: '労働時間',
-        x: 936,
-        y: 142,
-        size: 25,
-        weight: 400,
-        color: '#111417',
-        scaleX: 1.0,
-        anchor: 'start',
-      })
+      scaledText({ text: '労働時間', x: 936, y: 142, size: 25, weight: 400, color: '#111417', scaleX: 1.0, anchor: 'start' })
     );
     headerG.appendChild(
-      scaledText({
-        text: String(meta.workMinutes),
-        x: 1114,
-        y: 142,
-        size: 27,
-        weight: 400,
-        color: '#111417',
-        scaleX: 1.0,
-        anchor: 'end',
-      })
+      scaledText({ text: String(meta.workMinutes), x: 1114, y: 142, size: 27, weight: 400, color: '#111417', scaleX: 1.0, anchor: 'end' })
     );
   }
 
-  // Right-side duty times
   const estSet = new Set(meta.estimatedFields || []);
   const dutyRows = [
     { key: 'clockIn', label: '出勤時刻', value: meta.clockIn, y: 58 },
@@ -506,43 +535,21 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
   for (const row of dutyRows) {
     const isEst = estSet.has(row.key);
     headerG.appendChild(
-      scaledText({
-        text: row.label,
-        x: 1152,
-        y: row.y,
-        size: 23,
-        weight: 400,
-        color: '#111417',
-        scaleX: 0.94,
-        anchor: 'start',
-      })
+      scaledText({ text: row.label, x: 1152, y: row.y, size: 23, weight: 400, color: '#111417', scaleX: 0.94, anchor: 'start' })
     );
     let valStr = row.value ?? '';
     let valColor = '#111417';
     if (isEst) {
-      if (showEstimated && valStr !== '') {
-        valColor = '#556070';
-      } else {
-        valStr = '';
-      }
+      if (showEstimated && valStr !== '') valColor = '#556070';
+      else valStr = '';
     }
     if (valStr !== '') {
       headerG.appendChild(
-        scaledText({
-          text: String(valStr),
-          x: 1344,
-          y: row.y,
-          size: 26,
-          weight: 400,
-          color: valColor,
-          scaleX: 0.96,
-          anchor: 'end',
-        })
+        scaledText({ text: String(valStr), x: 1344, y: row.y, size: 26, weight: 400, color: valColor, scaleX: 0.96, anchor: 'end' })
       );
     }
   }
 
-  // Page box (auto multi-page with optional override)
   const pageDivX = 1358;
   headerG.appendChild(
     el('line', { x1: pageDivX, y1: fy, x2: pageDivX, y2: hdrY1, stroke: '#111417', 'stroke-width': 2.2 })
@@ -580,6 +587,9 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
   }
   svg.appendChild(headerG);
 
+  // Interactive handles layer (drawn on top, omitted during export/print)
+  const handlesG = forExport ? null : el('g', { id: 'layer-handles' });
+
   // =========================================================================
   // 2. STATION HORIZONTAL LINES & LEFT LABELS
   // =========================================================================
@@ -588,25 +598,44 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
 
   for (const st of page.stations || []) {
     stationMap.set(st.id, st);
+    const isSelSt = !forExport && selectedStationId === st.id;
+    const x1 = st.lineStartX ?? leftDivX + 4.5;
+    const x2 = st.lineEndX ?? fx + fw - 5;
 
-    if (st.label) {
+    if (isSelSt) {
       stationG.appendChild(
-        scaledText({
-          text: st.label,
-          x: st.labelX ?? 133,
-          y: st.y + (st.labelDy ?? 10),
-          size: st.labelSize ?? (st.label.length >= 6 ? 26 : 29),
-          weight: st.labelWeight ?? 700,
-          color: st.labelColor ?? '#111417',
-          scaleX: st.labelScaleX ?? (st.label.length >= 6 ? 0.96 : 1.0),
-          anchor: 'middle',
+        el('line', {
+          x1: fx + 4,
+          y1: st.y,
+          x2: fx + fw - 4,
+          y2: st.y,
+          stroke: '#111111',
+          'stroke-opacity': 0.12,
+          'stroke-width': 20,
         })
       );
     }
 
-    const segs = st.segments || [
-      { x1: st.lineStartX ?? leftDivX + 4.5, x2: st.lineEndX ?? fx + fw - 5 },
-    ];
+    if (st.label) {
+      const lblNode = scaledText({
+        text: st.label,
+        x: st.labelX ?? 133,
+        y: st.y + (st.labelDy ?? 10),
+        size: st.labelSize ?? (st.label.length >= 6 ? 26 : 29),
+        weight: st.labelWeight ?? 700,
+        color: st.labelColor ?? '#111417',
+        scaleX: st.labelScaleX ?? (st.label.length >= 6 ? 0.96 : 1.0),
+        anchor: 'middle',
+      });
+      if (!forExport) {
+        lblNode.setAttribute('data-drag-kind', 'station-y');
+        lblNode.setAttribute('data-drag-id', st.id);
+        lblNode.setAttribute('class', 'drag-y');
+      }
+      stationG.appendChild(lblNode);
+    }
+
+    const segs = st.segments || [{ x1, x2 }];
     for (const seg of segs) {
       if (st.lineType === 'dot') {
         stationG.appendChild(
@@ -651,12 +680,52 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     if (st.endDot && st.endDot.enabled !== false) {
       stationG.appendChild(
         el('circle', {
-          cx: st.endDot.x ?? st.lineEndX ?? 594,
+          cx: st.endDot.x ?? x2,
           cy: st.y,
           r: st.endDot.r ?? 8.0,
           fill: '#16181a',
         })
       );
+    }
+
+    // Interactive station hit line (Y-only drag) & left/right endpoint handles (X-only drag)
+    if (!forExport) {
+      stationG.appendChild(
+        el('line', {
+          x1,
+          y1: st.y,
+          x2,
+          y2: st.y,
+          stroke: 'transparent',
+          'stroke-width': 16,
+          'data-drag-kind': 'station-y',
+          'data-drag-id': st.id,
+          class: 'drag-y',
+        })
+      );
+
+      // Endpoint drag handles (always grab-able on hover, clearly visible when station selected)
+      const hSize = isSelSt ? 12 : 9;
+      for (const [kind, hx] of [
+        ['station-start-x', x1],
+        ['station-end-x', x2],
+      ]) {
+        handlesG.appendChild(
+          el('rect', {
+            x: hx - hSize / 2,
+            y: st.y - hSize / 2,
+            width: hSize,
+            height: hSize,
+            fill: isSelSt ? '#111111' : '#ffffff',
+            stroke: '#111111',
+            'stroke-width': 1.8,
+            opacity: isSelSt ? 0.95 : 0.0,
+            'data-drag-kind': kind,
+            'data-drag-id': st.id,
+            class: isSelSt ? 'drag-x handle-visible' : 'drag-x handle-hover',
+          })
+        );
+      }
     }
   }
   svg.appendChild(stationG);
@@ -701,7 +770,7 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
   }
 
   // =========================================================================
-  // 4. STRUCTURED TRIPS (Lines, Badges, Times, Triangles, Labels)
+  // 4. STRUCTURED TRIPS
   // =========================================================================
   const linesG = el('g', { id: 'layer-lines' });
   const badgesG = el('g', { id: 'layer-badges' });
@@ -718,7 +787,7 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     const upward = yFrom > yTo;
     const isSelected = !forExport && selectedTripId && trip.id === selectedTripId;
 
-    // Subtle selection highlight line behind trip (editor only)
+    // Subtle selection band behind trip
     if (isSelected) {
       for (const s of segs) {
         linesG.appendChild(
@@ -728,24 +797,19 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
             x2: s.x2,
             y2: s.y2,
             stroke: '#111111',
-            'stroke-opacity': 0.14,
-            'stroke-width': 28,
+            'stroke-opacity': 0.13,
+            'stroke-width': 26,
             'stroke-linecap': 'round',
           })
         );
       }
     }
 
-    // Draw line segments
+    // Draw segments
     for (const seg of segs) {
       if (trip.kind === 'double') {
         linesG.appendChild(
-          drawDoubleSegment(
-            seg,
-            trip.color || '#2e9e26',
-            trip.lineWidth ?? 4.5,
-            trip.gap ?? 10.4
-          )
+          drawDoubleSegment(seg, trip.color || '#2e9e26', trip.lineWidth ?? 4.5, trip.gap ?? 10.4)
         );
       } else if (trip.kind === 'dotted') {
         linesG.appendChild(
@@ -773,25 +837,74 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
           })
         );
       }
+
+      // Interactive hit line for X-parallel drag of entire trip
+      if (!forExport) {
+        linesG.appendChild(
+          el('line', {
+            x1: seg.x1,
+            y1: seg.y1,
+            x2: seg.x2,
+            y2: seg.y2,
+            stroke: 'transparent',
+            'stroke-width': 22,
+            'data-drag-kind': 'trip-x',
+            'data-drag-id': trip.id,
+            class: 'drag-x',
+          })
+        );
+      }
     }
 
-    // Route badge on line
+    // Selected trip start/end X-adjustment handles
+    if (isSelected) {
+      const hSize = 11;
+      handlesG.appendChild(
+        el('rect', {
+          x: trip.xStart - hSize / 2,
+          y: yFrom - hSize / 2,
+          width: hSize,
+          height: hSize,
+          fill: '#111111',
+          stroke: '#ffffff',
+          'stroke-width': 1.5,
+          'data-drag-kind': 'trip-start-x',
+          'data-drag-id': trip.id,
+          class: 'drag-x handle-visible',
+        })
+      );
+      handlesG.appendChild(
+        el('rect', {
+          x: trip.xEnd - hSize / 2,
+          y: yTo - hSize / 2,
+          width: hSize,
+          height: hSize,
+          fill: '#ffffff',
+          stroke: '#111111',
+          'stroke-width': 2.0,
+          'data-drag-kind': 'trip-end-x',
+          'data-drag-id': trip.id,
+          class: 'drag-x handle-visible',
+        })
+      );
+    }
+
+    // Route badge on line (Y-only drag along line)
     if (trip.badge && trip.badge.enabled !== false && trip.badge.text) {
       const b = trip.badge;
-      const by = b.y ?? (trip.vTurn?.enabled ? (stationMap.get(trip.vTurn.viaStationId)?.y ?? 780) - 12 : (yFrom + yTo) / 2);
+      const by =
+        b.y ??
+        (trip.vTurn?.enabled
+          ? (stationMap.get(trip.vTurn.viaStationId)?.y ?? 780) - 12
+          : (yFrom + yTo) / 2);
       const bx = b.x ?? interpolateXAtY(segs, by);
       const bw = b.w ?? 48;
       const bh = b.h ?? 50;
-      badgesG.appendChild(
-        el('rect', {
-          x: bx - bw / 2,
-          y: by - bh / 2,
-          width: bw,
-          height: bh,
-          fill: b.bg || '#2b2f34',
-        })
+      const bgNode = el('g', forExport ? {} : { 'data-drag-kind': 'badge-y', 'data-drag-id': trip.id, class: 'drag-y' });
+      bgNode.appendChild(
+        el('rect', { x: bx - bw / 2, y: by - bh / 2, width: bw, height: bh, fill: b.bg || '#2b2f34' })
       );
-      badgesG.appendChild(
+      bgNode.appendChild(
         scaledText({
           text: String(b.text),
           x: bx,
@@ -802,6 +915,7 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
           scaleX: (b.scaleX ?? 0.96) * numFit,
         })
       );
+      badgesG.appendChild(bgNode);
     }
 
     // Departure time + highlight box + triangle + label
@@ -810,8 +924,11 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
       const isDeadhead = trip.kind === 'dotted';
       const isHighlight = dep.highlight !== undefined ? dep.highlight : !isDeadhead;
       const textLen = String(dep.text).length;
+      const dSize = dep.size ?? (isDeadhead ? 50 : 58);
+      const dWeight = dep.weight ?? (isDeadhead ? 400 : 700);
       const defaultW = textLen >= 4 ? 112 : 92;
       const defaultH = 66;
+      const lineClear = fromSt?.lineType === 'dot' ? 6 : 4;
 
       let bx, by, bw, bh, tx, ty;
       if (dep.box) {
@@ -823,12 +940,18 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
         bw = dep.boxW ?? defaultW;
         bh = dep.boxH ?? defaultH;
         bx = trip.xStart - bw / 2;
-        by = upward ? yFrom - 2 : yFrom - bh - 1;
+        // Clear margin below/above station line
+        by = upward ? yFrom + lineClear : yFrom - bh - lineClear;
       }
+
+      const depGroup = el(
+        'g',
+        forExport ? {} : { 'data-drag-kind': 'trip-dep', 'data-drag-id': trip.id, class: 'drag-axis' }
+      );
 
       if (isHighlight) {
         const borderColor = dep.redBorder ? '#cf302a' : dep.border || 'none';
-        timesG.appendChild(
+        depGroup.appendChild(
           el('rect', {
             x: bx,
             y: by,
@@ -840,47 +963,54 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
           })
         );
         tx = dep.x ?? bx + bw / 2;
-        ty = dep.y ?? by + bh - 11;
+        ty = dep.y ?? by + bh - 10;
       } else {
         tx = dep.x ?? trip.xStart;
-        ty = dep.y ?? (upward ? yFrom + 42 : yFrom - 4);
+        // Comfortable margin below/above station line (prevents text touching the line!)
+        ty = dep.y ?? (upward ? yFrom + Math.round(dSize * 0.96) + 8 : yFrom - 10);
       }
 
-      const dWeight = dep.weight ?? (isDeadhead ? 400 : 700);
-      timesG.appendChild(
+      depGroup.appendChild(
         scaledText({
           text: String(dep.text),
           x: tx,
           y: ty,
-          size: dep.size ?? (isDeadhead ? 50 : 58),
+          size: dSize,
           weight: dWeight,
           color: dep.color ?? '#111417',
           scaleX: (dep.scaleX ?? (isDeadhead ? 0.94 : 0.91)) * numFit,
           strokeWidth: dep.strokeWidth ?? (dWeight >= 700 ? 0.55 : 0),
         })
       );
+      timesG.appendChild(depGroup);
 
-      // Triangle (△2 / ▽2)
+      // Triangle on departure (△ / ▽, red or black)
       if (dep.triangle && dep.triangle.dir && dep.triangle.dir !== 'none') {
         const tr = dep.triangle;
         const triX = tr.x ?? (isHighlight ? bx + 26 : trip.xStart - 28);
-        const triY = tr.y ?? (tr.dir === 'up' ? yFrom - 24 : yFrom + 24);
-        triG.appendChild(
-          drawTriangle(
-            {
-              dir: tr.dir,
-              x: triX,
-              y: triY,
-              w: tr.w ?? 42,
-              h: tr.h ?? 44,
-              text: tr.text ?? '2',
-            },
-            scaledText
-          )
+        const triY = tr.y ?? (tr.dir === 'up' ? yFrom - 25 : yFrom + 25);
+        const triStroke = tr.color === 'black' ? '#16181a' : tr.stroke || '#d2322d';
+        const triNode = drawTriangle(
+          {
+            dir: tr.dir,
+            x: triX,
+            y: triY,
+            w: tr.w ?? 42,
+            h: tr.h ?? 44,
+            text: tr.text ?? '2',
+            stroke: triStroke,
+          },
+          scaledText
         );
+        if (!forExport) {
+          triNode.setAttribute('data-drag-kind', 'trip-tri');
+          triNode.setAttribute('data-drag-id', trip.id);
+          triNode.setAttribute('class', 'drag-axis');
+        }
+        triG.appendChild(triNode);
       }
 
-      // Optional departure auxiliary red label (e.g. 終発)
+      // Departure auxiliary label (e.g. 終発)
       if (dep.label && (typeof dep.label === 'string' ? dep.label.trim() !== '' : dep.label.text)) {
         const lb = typeof dep.label === 'string' ? { text: dep.label } : dep.label;
         const lx = lb.x ?? (upward ? (bx ?? tx) + (bw ?? 90) + 38 : tx);
@@ -899,25 +1029,30 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
       }
     }
 
-    // Arrival time
+    // Arrival time (with improved clearance below station line!)
     if (trip.arrival && trip.arrival.text) {
       const arr = trip.arrival;
       const isDeadhead = trip.kind === 'dotted';
-      const ax = arr.x ?? trip.xEnd;
-      const ay = arr.y ?? (upward ? yTo - 13 : yTo + 42);
+      const aSize = arr.size ?? (isDeadhead ? 31 : 43);
       const aWeight = arr.weight ?? (isDeadhead ? 400 : 700);
-      timesG.appendChild(
-        scaledText({
-          text: String(arr.text),
-          x: ax,
-          y: ay,
-          size: arr.size ?? (isDeadhead ? 31 : 43),
-          weight: aWeight,
-          color: arr.color ?? '#111417',
-          scaleX: (arr.scaleX ?? (isDeadhead ? 0.96 : 0.92)) * numFit,
-          strokeWidth: arr.strokeWidth ?? (aWeight >= 700 ? 0.55 : 0),
-        })
-      );
+      const ax = arr.x ?? trip.xEnd;
+      const ay = arr.y ?? (upward ? yTo - 12 : yTo + Math.round(aSize * 0.95) + 9);
+      const arrNode = scaledText({
+        text: String(arr.text),
+        x: ax,
+        y: ay,
+        size: aSize,
+        weight: aWeight,
+        color: arr.color ?? '#111417',
+        scaleX: (arr.scaleX ?? (isDeadhead ? 0.96 : 0.92)) * numFit,
+        strokeWidth: arr.strokeWidth ?? (aWeight >= 700 ? 0.55 : 0),
+      });
+      if (!forExport) {
+        arrNode.setAttribute('data-drag-kind', 'trip-arr');
+        arrNode.setAttribute('data-drag-id', trip.id);
+        arrNode.setAttribute('class', 'drag-axis');
+      }
+      timesG.appendChild(arrNode);
     }
 
     // Passing minutes at intermediate stations
@@ -928,21 +1063,26 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
       const lineX = interpolateXAtY(segs, pyBase, p.segIndex ?? null);
       const sideSign = p.side === 'left' ? -1 : 1;
       const px = p.x ?? lineX + sideSign * 38 + (p.dx ?? 0);
-      const py = p.y ?? pyBase - 9 + (p.dy ?? 0);
+      const py = p.y ?? pyBase - 10 + (p.dy ?? 0);
       const pWeight = p.weight ?? 700;
 
-      timesG.appendChild(
-        scaledText({
-          text: String(p.text),
-          x: px,
-          y: py,
-          size: p.size ?? 46,
-          weight: pWeight,
-          color: p.color ?? '#111417',
-          scaleX: (p.scaleX ?? 0.9) * numFit,
-          strokeWidth: p.strokeWidth ?? (pWeight >= 700 ? 0.55 : 0),
-        })
-      );
+      const pNode = scaledText({
+        text: String(p.text),
+        x: px,
+        y: py,
+        size: p.size ?? 46,
+        weight: pWeight,
+        color: p.color ?? '#111417',
+        scaleX: (p.scaleX ?? 0.9) * numFit,
+        strokeWidth: p.strokeWidth ?? (pWeight >= 700 ? 0.55 : 0),
+      });
+      if (!forExport) {
+        pNode.setAttribute('data-drag-kind', 'passing');
+        pNode.setAttribute('data-drag-id', trip.id);
+        pNode.setAttribute('data-pass-id', p.id);
+        pNode.setAttribute('class', 'drag-axis');
+      }
+      timesG.appendChild(pNode);
     }
   }
 
@@ -1027,45 +1167,110 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
   svg.appendChild(boxesG);
 
   // =========================================================================
-  // 6. TURNAROUND CIRCLES
+  // 6. TURNAROUND MARKERS (Circles & Triangles: white/yellow/red/black, up/down)
   // =========================================================================
   const turnG = el('g', { id: 'layer-turnarounds' });
   for (const c of page.turnarounds || []) {
-    const isYellow = c.style === 'yellow';
-    const fill = c.fill ?? (isYellow ? '#f7ea18' : '#ffffff');
-    const stroke = c.stroke ?? (isYellow ? '#2d58a8' : '#16181a');
-    const textColor = c.textColor ?? (isYellow ? '#c93830' : '#111417');
-    const r = c.r ?? (isYellow ? 36 : 25);
-    const size = c.size ?? (r >= 34 ? 46 : 33);
-    const dy = c.dy ?? Math.round(size * 0.35);
-
-    turnG.appendChild(
-      el('circle', {
-        cx: c.x,
-        cy: c.y,
-        r,
-        fill,
-        stroke,
-        'stroke-width': c.strokeWidth ?? 2.4,
-      })
+    const styleKey = resolveTurnaroundStyle(c);
+    const isSelTa = !forExport && selectedTurnaroundId === c.id;
+    const g = el(
+      'g',
+      forExport ? {} : { 'data-drag-kind': 'turnaround', 'data-drag-id': c.id, class: 'drag-axis' }
     );
-    if (c.text !== undefined && c.text !== null && String(c.text) !== '') {
-      turnG.appendChild(
-        scaledText({
-          text: String(c.text),
-          x: c.x,
-          y: c.y + dy,
-          size,
-          weight: c.weight ?? 400,
-          color: textColor,
-          scaleX: c.scaleX ?? 1.0,
+
+    if (styleKey.startsWith('tri-')) {
+      const dir = styleKey.includes('-up-') ? 'up' : 'down';
+      const isRed = styleKey.endsWith('-red');
+      const r = c.r ?? 22;
+      const w = Math.round(r * 1.9);
+      const h = Math.round(r * 2.0);
+      const stroke = c.stroke ?? (isRed ? '#d2322d' : '#16181a');
+      const textColor = c.textColor ?? (isRed ? '#d2322d' : '#111417');
+
+      if (isSelTa) {
+        g.appendChild(
+          el('rect', {
+            x: c.x - w / 2 - 5,
+            y: c.y - h / 2 - 5,
+            width: w + 10,
+            height: h + 10,
+            fill: 'none',
+            stroke: '#111111',
+            'stroke-width': 1.4,
+            'stroke-dasharray': '3 3',
+          })
+        );
+      }
+
+      g.appendChild(
+        drawTriangle(
+          {
+            dir,
+            x: c.x,
+            y: c.y,
+            w,
+            h,
+            text: c.text ?? '',
+            stroke,
+            textColor,
+            fill: c.fill ?? '#ffffff',
+            strokeWidth: c.strokeWidth ?? 2.2,
+            scaleX: (c.scaleX ?? 0.9) * numFit,
+          },
+          scaledText
+        )
+      );
+    } else {
+      const isYellow = styleKey === 'circle-yellow';
+      const fill = c.fill ?? (isYellow ? '#f7ea18' : '#ffffff');
+      const stroke = c.stroke ?? (isYellow ? '#2d58a8' : '#16181a');
+      const textColor = c.textColor ?? (isYellow ? '#c93830' : '#111417');
+      const r = c.r ?? (isYellow ? 36 : 25);
+      const size = c.size ?? (r >= 34 ? 46 : 33);
+      const dy = c.dy ?? Math.round(size * 0.35);
+
+      if (isSelTa) {
+        g.appendChild(
+          el('circle', {
+            cx: c.x,
+            cy: c.y,
+            r: r + 5,
+            fill: 'none',
+            stroke: '#111111',
+            'stroke-width': 1.4,
+            'stroke-dasharray': '3 3',
+          })
+        );
+      }
+
+      g.appendChild(
+        el('circle', {
+          cx: c.x,
+          cy: c.y,
+          r,
+          fill,
+          stroke,
+          'stroke-width': c.strokeWidth ?? 2.4,
         })
       );
+      if (c.text !== undefined && c.text !== null && String(c.text) !== '') {
+        g.appendChild(
+          scaledText({
+            text: String(c.text),
+            x: c.x,
+            y: c.y + dy,
+            size,
+            weight: c.weight ?? 400,
+            color: textColor,
+            scaleX: (c.scaleX ?? 1.0) * numFit,
+          })
+        );
+      }
     }
+    turnG.appendChild(g);
   }
   svg.appendChild(turnG);
 
-  // Triangles, times & trip labels on top of boxes/turnarounds
   svg.appendChild(triG);
   svg.appendChild(timesG);
   svg.appendChild(tripLabelsG);
@@ -1109,23 +1314,28 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     const ax = page.backArrow.x ?? 1376;
     const ay = page.backArrow.y ?? 486;
     const text = page.backArrow.text || '裏面へ';
-    labelsG.appendChild(
+    const baG = el(
+      'g',
+      forExport ? {} : { 'data-drag-kind': 'back-arrow', 'data-drag-id': 'backArrow', class: 'drag-axis' }
+    );
+    baG.appendChild(
       verticalText({ text, x: ax, yStart: ay, step: 34, size: 30, weight: 700, color: '#111417' })
     );
     const arrowY = ay + text.length * 34 - 8;
-    labelsG.appendChild(
+    baG.appendChild(
       el('polygon', {
         points: `${ax - 14},${arrowY - 5} ${ax + 2},${arrowY - 5} ${ax + 2},${arrowY - 11} ${ax + 15},${arrowY} ${ax + 2},${arrowY + 11} ${ax + 2},${arrowY + 5} ${ax - 14},${arrowY + 5}`,
         fill: '#111417',
       })
     );
+    labelsG.appendChild(baG);
   }
   svg.appendChild(labelsG);
 
   // =========================================================================
   // 8. STRUCTURAL FRAME & DIVIDERS
   // =========================================================================
-  const frameG = el('g', { id: 'layer-frame' });
+  const frameG = el('g', { id: 'layer-frame', 'pointer-events': 'none' });
   frameG.appendChild(
     el('rect', { x: fx, y: fy, width: fw, height: fh, fill: 'none', stroke: '#111417', 'stroke-width': 4.6 })
   );
@@ -1144,7 +1354,7 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
   // 9. HANDWRITING LAYER
   // =========================================================================
   if (showHandwriting && page.handwriting && page.handwriting.length > 0) {
-    const hwG = el('g', { id: 'layer-handwriting', opacity: 0.9 });
+    const hwG = el('g', { id: 'layer-handwriting', opacity: 0.9, 'pointer-events': 'none' });
     for (const item of page.handwriting) {
       if (item.kind === 'circled') {
         const g = el('g', { transform: `translate(${item.x}, ${item.y}) rotate(${item.rotate ?? 0})` });
@@ -1161,15 +1371,7 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
           })
         );
         g.appendChild(
-          scaledText({
-            text: item.text,
-            x: 0,
-            y: item.dy ?? 10,
-            size: item.size ?? 28,
-            weight: 600,
-            color: item.color,
-            font: 'handwriting',
-          })
+          scaledText({ text: item.text, x: 0, y: item.dy ?? 10, size: item.size ?? 28, weight: 600, color: item.color, font: 'handwriting' })
         );
         hwG.appendChild(g);
       } else if (item.kind === 'boxed') {
@@ -1177,27 +1379,10 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
         const w = item.w ?? 32;
         const h = item.h ?? 30;
         g.appendChild(
-          el('rect', {
-            x: -w / 2,
-            y: -h / 2,
-            width: w,
-            height: h,
-            rx: 4,
-            fill: 'none',
-            stroke: item.color,
-            'stroke-width': 2.8,
-          })
+          el('rect', { x: -w / 2, y: -h / 2, width: w, height: h, rx: 4, fill: 'none', stroke: item.color, 'stroke-width': 2.8 })
         );
         g.appendChild(
-          scaledText({
-            text: item.text,
-            x: 0,
-            y: item.dy ?? 9,
-            size: item.size ?? 23,
-            weight: 600,
-            color: item.color,
-            font: 'handwriting',
-          })
+          scaledText({ text: item.text, x: 0, y: item.dy ?? 9, size: item.size ?? 23, weight: 600, color: item.color, font: 'handwriting' })
         );
         hwG.appendChild(g);
       } else {
@@ -1221,9 +1406,10 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     svg.appendChild(hwG);
   }
 
-  // =========================================================================
-  // 10. OPTIONAL 10mm GRID GUIDE
-  // =========================================================================
+  if (handlesG) {
+    svg.appendChild(handlesG);
+  }
+
   if (showGrid && !forExport) {
     svg.appendChild(buildGridOverlay());
   }

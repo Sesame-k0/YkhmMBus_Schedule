@@ -11,6 +11,8 @@ export function createStore(initialDoc) {
   let pageIndex = 0;
   let activeTab = 'meta'; // 'meta' | 'stations' | 'trips' | 'turnarounds'
   let selectedTripId = doc.pages[0]?.trips?.[0]?.id || null;
+  let selectedStationId = null;
+  let selectedTurnaroundId = null;
   const undoStack = [];
   const listeners = new Set();
 
@@ -75,12 +77,32 @@ export function createStore(initialDoc) {
       return selectedTripId;
     },
 
+    getSelectedStationId() {
+      const page = this.getPage();
+      if (selectedStationId && !page.stations.some((s) => s.id === selectedStationId)) {
+        selectedStationId = null;
+      }
+      return selectedStationId;
+    },
+
+    getSelectedTurnaroundId() {
+      const page = this.getPage();
+      if (selectedTurnaroundId && !page.turnarounds.some((t) => t.id === selectedTurnaroundId)) {
+        selectedTurnaroundId = null;
+      }
+      return selectedTurnaroundId;
+    },
+
     getUi() {
       return ui;
     },
 
     canUndo() {
       return undoStack.length > 0;
+    },
+
+    recordUndoSnapshot() {
+      pushUndo();
     },
 
     setActiveTab(tab) {
@@ -90,6 +112,20 @@ export function createStore(initialDoc) {
 
     setSelectedTripId(id) {
       selectedTripId = id;
+      selectedStationId = null;
+      selectedTurnaroundId = null;
+      notify('selection');
+    },
+
+    setSelectedStationId(id) {
+      selectedStationId = id;
+      selectedTurnaroundId = null;
+      notify('selection');
+    },
+
+    setSelectedTurnaroundId(id) {
+      selectedTurnaroundId = id;
+      selectedStationId = null;
       notify('selection');
     },
 
@@ -97,6 +133,8 @@ export function createStore(initialDoc) {
       if (idx >= 0 && idx < doc.pages.length) {
         pageIndex = idx;
         selectedTripId = doc.pages[pageIndex].trips[0]?.id || null;
+        selectedStationId = null;
+        selectedTurnaroundId = null;
         notify('page');
       }
     },
@@ -106,9 +144,6 @@ export function createStore(initialDoc) {
       notify('ui');
     },
 
-    /**
-     * ドキュメントを書き換える（recordUndo=true で Undo履歴に積む）
-     */
     mutate(mutator, { recordUndo = true, reason = 'doc' } = {}) {
       if (recordUndo) pushUndo();
       mutator(doc, this.getPage(), pageIndex);
@@ -124,6 +159,8 @@ export function createStore(initialDoc) {
       doc = normalizeDocument(nextDoc);
       pageIndex = 0;
       selectedTripId = doc.pages[0]?.trips?.[0]?.id || null;
+      selectedStationId = null;
+      selectedTurnaroundId = null;
       if (save) persist();
       notify('load');
     },
@@ -147,14 +184,6 @@ export function createStore(initialDoc) {
         return true;
       } catch {
         return false;
-      }
-    },
-
-    clearSaved() {
-      try {
-        localStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // ignore
       }
     },
   };

@@ -4,6 +4,7 @@ import { detectMsPGothic } from './fontDetect.js';
 import { createStore } from './store.js';
 import { renderScheduleSVG } from './renderer.js';
 import { createEditor } from './editor.js';
+import { attachSvgInteraction } from './interaction.js';
 import { exportJson, exportSvg, exportPng300dpi, printDocument } from './export.js';
 
 const params = new URLSearchParams(window.location.search);
@@ -78,9 +79,12 @@ function initApp() {
     zoomLabel: document.getElementById('zoomLabel'),
     editorTabs: document.getElementById('editorTabs'),
     editorContent: document.getElementById('editorContent'),
+    dragHint: document.getElementById('dragHint'),
     printContainer: document.getElementById('printContainer'),
     dynamicPrintPage: document.getElementById('dynamicPrintPage'),
   };
+
+  attachSvgInteraction(els.paperSheet, store, els.dragHint);
 
   // Populate preset selector
   els.presetSelect.innerHTML =
@@ -141,6 +145,8 @@ function initApp() {
       showGrid: ui.showGrid,
       hasMsPGothic: ui.hasMsPGothic,
       selectedTripId: activeTab === 'trips' ? store.getSelectedTripId() : null,
+      selectedStationId: activeTab === 'stations' ? store.getSelectedStationId() : null,
+      selectedTurnaroundId: activeTab === 'turnarounds' ? store.getSelectedTurnaroundId() : null,
       forExport: false,
     });
     els.paperSheet.innerHTML = '';
