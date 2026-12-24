@@ -456,6 +456,7 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     viewBox: '0 0 1480 1050',
     width: '148mm',
     height: '105mm',
+    'text-rendering': 'geometricPrecision',
     role: 'img',
     'aria-label': doc.name || '横浜市営バス 行路表',
   });
