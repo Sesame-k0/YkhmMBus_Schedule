@@ -48,7 +48,7 @@ function initApp() {
     store.tryRestoreSaved();
   }
   const tabParam = params.get('tab');
-  if (['meta', 'stations', 'trips', 'turnarounds'].includes(tabParam)) {
+  if (['meta', 'stations', 'trips', 'turnarounds', 'boxes'].includes(tabParam)) {
     store.setActiveTab(tabParam);
   }
 
@@ -147,6 +147,7 @@ function initApp() {
       selectedTripId: activeTab === 'trips' ? store.getSelectedTripId() : null,
       selectedStationId: activeTab === 'stations' ? store.getSelectedStationId() : null,
       selectedTurnaroundId: activeTab === 'turnarounds' ? store.getSelectedTurnaroundId() : null,
+      selectedBoxId: activeTab === 'boxes' ? store.getSelectedBoxId() : null,
       forExport: false,
     });
     els.paperSheet.innerHTML = '';

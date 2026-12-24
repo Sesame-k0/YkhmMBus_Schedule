@@ -161,6 +161,21 @@ export function attachSvgInteraction(paperSheet, store, statusHintEl) {
       return { fixedAxis: null, x: page.backArrow.x ?? 1376, y: page.backArrow.y ?? 486 };
     }
 
+    if (kind === 'box' || kind === 'box-w' || kind === 'box-h') {
+      const box = (page.boxes || []).find((b) => b.id === id);
+      if (!box) return null;
+      return {
+        fixedAxis: kind === 'box-w' ? 'x' : kind === 'box-h' ? 'y' : null,
+        x: box.x ?? 500,
+        y: box.y ?? 300,
+        w: box.w ?? 140,
+        h: box.h ?? 44,
+        yStart: box.yStart,
+        innerRect: box.innerRect ? { ...box.innerRect } : null,
+        lines: box.lines ? box.lines.map((ln) => ({ ...ln })) : null,
+      };
+    }
+
     if (kind === 'trip-dep' || kind === 'trip-arr' || kind === 'trip-tri' || kind === 'passing') {
       const tr = page.trips.find((t) => t.id === id);
       if (!tr) return null;
@@ -383,6 +398,69 @@ export function attachSvgInteraction(paperSheet, store, statusHintEl) {
           guideAxis = drag.lockedAxis === 'x' ? 'x' : 'y';
           guideCoord = drag.lockedAxis === 'x' ? p.backArrow.y : p.backArrow.x;
           hintText = `裏面へ ${drag.lockedAxis === 'x' ? `X: ${(p.backArrow.x / 10).toFixed(1)}mm` : `Y: ${(p.backArrow.y / 10).toFixed(1)}mm`}`;
+        } else if (kind === 'box') {
+          const box = (p.boxes || []).find((b) => b.id === id);
+          if (!box) return;
+          const nx = clamp(origin.x + dx, 60, 1400);
+          const ny = clamp(origin.y + dy, 165, 1005);
+          const actualDx = nx - origin.x;
+          const actualDy = ny - origin.y;
+          box.x = nx;
+          box.y = ny;
+          if (origin.yStart !== undefined) box.yStart = origin.yStart + actualDy;
+          if (origin.innerRect && box.innerRect) {
+            box.innerRect.x = origin.innerRect.x + actualDx;
+            box.innerRect.y = origin.innerRect.y + actualDy;
+          }
+          if (origin.lines && box.lines) {
+            box.lines.forEach((ln, li) => {
+              const oln = origin.lines[li];
+              if (!oln) return;
+              if (oln.x !== undefined) ln.x = oln.x + actualDx;
+              if (oln.y !== undefined) ln.y = oln.y + actualDy;
+            });
+          }
+          guideAxis = drag.lockedAxis === 'x' ? 'x' : 'y';
+          guideCoord = drag.lockedAxis === 'x' ? ny : nx;
+          hintText = `図形 ${drag.lockedAxis === 'x' ? `X: ${(nx / 10).toFixed(1)}mm (水平)` : `Y: ${(ny / 10).toFixed(1)}mm (垂直)`}`;
+        } else if (kind === 'box-w') {
+          const box = (p.boxes || []).find((b) => b.id === id);
+          if (!box) return;
+          const nw = clamp(origin.w + dx, 24, 1200);
+          box.w = nw;
+          // If resizing legacy split/multi-line box, switch to fluid auto-layout
+          if (box.innerRect) {
+            box.shape = 'split';
+            box.leftText = box.leftText ?? box.lines?.[0]?.text ?? '';
+            box.rightText = box.rightText ?? box.lines?.[1]?.text ?? '';
+            delete box.innerRect;
+            delete box.lines;
+          } else if (box.lines) {
+            box.text = box.lines.map((l) => l.text).join('\n');
+            delete box.lines;
+          }
+          guideAxis = 'y';
+          guideCoord = box.x + nw;
+          hintText = `図形 幅W: ${(nw / 10).toFixed(1)}mm`;
+        } else if (kind === 'box-h') {
+          const box = (p.boxes || []).find((b) => b.id === id);
+          if (!box) return;
+          const nh = clamp(origin.h + dy, 20, 800);
+          box.h = nh;
+          delete box.yStart;
+          if (box.innerRect) {
+            box.shape = 'split';
+            box.leftText = box.leftText ?? box.lines?.[0]?.text ?? '';
+            box.rightText = box.rightText ?? box.lines?.[1]?.text ?? '';
+            delete box.innerRect;
+            delete box.lines;
+          } else if (box.lines) {
+            box.text = box.lines.map((l) => l.text).join('\n');
+            delete box.lines;
+          }
+          guideAxis = 'x';
+          guideCoord = box.y + nh;
+          hintText = `図形 高さH: ${(nh / 10).toFixed(1)}mm`;
         } else if (kind === 'trip-dep') {
           const tr = p.trips.find((t) => t.id === id);
           if (!tr?.departure) return;
@@ -460,6 +538,10 @@ export function attachSvgInteraction(paperSheet, store, statusHintEl) {
     } else if (kind === 'turnaround') {
       store.setSelectedTurnaroundId(id);
       if (!moved) store.setActiveTab('turnarounds');
+      else store.mutate(() => {}, { recordUndo: false, reason: 'drag-end' });
+    } else if (kind === 'box' || kind === 'box-w' || kind === 'box-h') {
+      store.setSelectedBoxId(id);
+      if (!moved) store.setActiveTab('boxes');
       else store.mutate(() => {}, { recordUndo: false, reason: 'drag-end' });
     } else if (kind.startsWith('trip') || kind === 'badge-y' || kind === 'passing') {
       store.setSelectedTripId(id);

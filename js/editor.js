@@ -12,6 +12,7 @@ import {
   decodeManagementCode,
   calcTurnaroundMinutes,
   createBlankPage,
+  createAnnotationPreset,
 } from './schema.js';
 import { resolveTurnaroundStyle } from './renderer.js';
 
@@ -20,6 +21,41 @@ const LINE_SWATCHES = [
   { label: '緑', value: '#2e9e26' },
   { label: '青', value: '#2d58a8' },
   { label: '赤', value: '#c93830' },
+];
+
+const BG_SWATCHES = [
+  { label: '白', value: '#ffffff' },
+  { label: '黄', value: '#f7ea18' },
+  { label: '青', value: '#4b86c6' },
+  { label: '水色', value: '#8cb4df' },
+  { label: '緑', value: '#3d9b44' },
+  { label: '赤', value: '#d8544b' },
+];
+
+const BORDER_SWATCHES = [
+  { label: '黒', value: '#22262a' },
+  { label: '赤', value: '#cf2e2e' },
+  { label: '青', value: '#2d58a8' },
+  { label: '緑', value: '#2e9e26' },
+];
+
+const TEXT_SWATCHES = [
+  { label: '黒', value: '#111417' },
+  { label: '赤', value: '#cb3830' },
+  { label: '青', value: '#2b4fa3' },
+  { label: '白', value: '#ffffff' },
+];
+
+const BOX_PRESET_BUTTONS = [
+  { key: 'station-yellow', label: '+ 黄枠(経由)' },
+  { key: 'station-white', label: '+ 白枠(停留)' },
+  { key: 'warning-frame-red', label: '+ 赤枠(警告)' },
+  { key: 'band-vertical-warn', label: '+ 縦帯(注意)' },
+  { key: 'band-vertical-dh', label: '+ 縦帯(回送)' },
+  { key: 'split-code', label: '+ 2分割枠' },
+  { key: 'badge-fill', label: '+ 強調帯' },
+  { key: 'warning-red', label: '+ 警告赤字' },
+  { key: 'circle-stamp', label: '+ 丸記号' },
 ];
 
 const toMm = (u) => (u === undefined || u === null || u === '' ? '' : +(Number(u) / 10).toFixed(1));
@@ -114,6 +150,7 @@ export function createEditor(container, store) {
     else if (tab === 'stations') renderStationsTab();
     else if (tab === 'trips') renderTripsTab();
     else if (tab === 'turnarounds') renderTurnaroundsTab();
+    else if (tab === 'boxes') renderBoxesTab();
   }
 
   // =========================================================================
@@ -1341,6 +1378,556 @@ export function createEditor(container, store) {
         });
       });
     });
+  }
+
+  // =========================================================================
+  // TAB 5: 図形（テキストボックス・縦帯・2分割枠・丸記号・自由文字）
+  // =========================================================================
+  function boxChipLabel(box, idx) {
+    let raw = '';
+    if (box.shape === 'split' || box.innerRect) {
+      const l = box.leftText ?? box.lines?.[0]?.text ?? '';
+      const r = box.rightText ?? box.lines?.[1]?.text ?? '';
+      raw = `[${l}]${r}`;
+    } else if (box.lines) {
+      raw = box.lines.map((ln) => ln.text).join('/');
+    } else {
+      raw = String(box.text || '').replace(/\n/g, '/');
+    }
+    const trimmed = raw.length > 8 ? raw.slice(0, 8) + '…' : raw || '(無題)';
+    return `${idx + 1}: ${trimmed}`;
+  }
+
+  function resolveBoxShapeKey(box) {
+    if (box.shape === 'circle') return 'circle';
+    if (box.shape === 'text') return 'text';
+    if (box.shape === 'split' || box.innerRect) return 'split';
+    return box.vertical ? 'rect-vertical' : 'rect';
+  }
+
+  function renderBoxesTab() {
+    const page = store.getPage();
+    const boxes = page.boxes || [];
+    const selId = store.getSelectedBoxId();
+    const selIdx = boxes.findIndex((b) => b.id === selId);
+    const box = selIdx >= 0 ? boxes[selIdx] : null;
+
+    container.innerHTML = `
+      <div class="sec">
+        <div class="sec-head">
+          <span class="sec-title">図形を挿入 (実物ベース)</span>
+        </div>
+        <div class="preset-btn-grid">
+          ${BOX_PRESET_BUTTONS.map(
+            (pb) => `<button type="button" class="btn-xs" data-add-box="${pb.key}">${esc(pb.label)}</button>`
+          ).join('')}
+        </div>
+        <div class="sec-head" style="margin-top:8px;">
+          <span class="sec-title">配置済み (${boxes.length})</span>
+          <div class="item-actions">
+            <button type="button" class="btn-xs" id="btnBoxBack" ${!box || selIdx <= 0 ? 'disabled' : ''} title="背面へ">背面</button>
+            <button type="button" class="btn-xs" id="btnBoxFront" ${!box || selIdx >= boxes.length - 1 ? 'disabled' : ''} title="前面へ">前面</button>
+            <button type="button" class="btn-xs" id="btnBoxDup" ${!box ? 'disabled' : ''}>複製</button>
+            <button type="button" class="btn-xs btn-danger" id="btnBoxDel" ${!box ? 'disabled' : ''}>削除</button>
+          </div>
+        </div>
+        <div class="trip-list-bar">
+          ${boxes
+            .map(
+              (b, idx) =>
+                `<button type="button" class="trip-chip ${b.id === selId ? 'active' : ''}" data-sel-box="${esc(b.id)}">${esc(boxChipLabel(b, idx))}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+      ${box ? renderBoxFormHtml(box) : '<div class="sec"><span class="code-preview">上のボタンからテキストボックス・図形を挿入してください。</span></div>'}
+    `;
+
+    container.querySelectorAll('[data-add-box]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = createAnnotationPreset(btn.dataset.addBox);
+        store.mutate((d, p) => {
+          p.boxes.push(next);
+        });
+        store.setSelectedBoxId(next.id);
+      });
+    });
+
+    container.querySelectorAll('[data-sel-box]').forEach((btn) => {
+      btn.addEventListener('click', () => store.setSelectedBoxId(btn.dataset.selBox));
+    });
+
+    container.querySelector('#btnBoxBack').addEventListener('click', () => {
+      if (!box || selIdx <= 0) return;
+      store.mutate((d, p) => {
+        [p.boxes[selIdx - 1], p.boxes[selIdx]] = [p.boxes[selIdx], p.boxes[selIdx - 1]];
+      });
+    });
+
+    container.querySelector('#btnBoxFront').addEventListener('click', () => {
+      if (!box || selIdx >= boxes.length - 1) return;
+      store.mutate((d, p) => {
+        [p.boxes[selIdx], p.boxes[selIdx + 1]] = [p.boxes[selIdx + 1], p.boxes[selIdx]];
+      });
+    });
+
+    container.querySelector('#btnBoxDup').addEventListener('click', () => {
+      if (!box) return;
+      const newId = genId('box');
+      store.mutate((d, p) => {
+        const copy = deepClone(box);
+        copy.id = newId;
+        copy.x = Math.min(1320, (copy.x ?? 600) + 40);
+        copy.y = Math.min(960, (copy.y ?? 300) + 40);
+        if (copy.yStart !== undefined) copy.yStart += 40;
+        if (copy.innerRect) {
+          copy.innerRect.x += 40;
+          copy.innerRect.y += 40;
+        }
+        if (copy.lines) {
+          copy.lines.forEach((ln) => {
+            if (ln.x !== undefined) ln.x += 40;
+            if (ln.y !== undefined) ln.y += 40;
+          });
+        }
+        p.boxes.push(copy);
+      });
+      store.setSelectedBoxId(newId);
+    });
+
+    container.querySelector('#btnBoxDel').addEventListener('click', () => {
+      if (!box) return;
+      store.mutate((d, p) => {
+        const idx = p.boxes.findIndex((b) => b.id === box.id);
+        if (idx >= 0) p.boxes.splice(idx, 1);
+      });
+    });
+
+    if (box) bindBoxFormEvents(box);
+  }
+
+  function renderBoxFormHtml(box) {
+    const sk = resolveBoxShapeKey(box);
+    const isSplit = sk === 'split';
+    const isCircle = sk === 'circle';
+    const isTextOnly = sk === 'text';
+
+    const bgVal = box.bg && box.bg !== 'none' ? box.bg : '#f7ea18';
+    const bgNone = !box.bg || box.bg === 'none';
+    const borderVal = box.border && box.border !== 'none' ? box.border : '#22262a';
+    const borderNone = !box.border || box.border === 'none';
+    const textVal = box.color || '#111417';
+    const textContent = box.lines ? box.lines.map((ln) => ln.text).join('\n') : box.text || '';
+    const leftText = box.leftText ?? box.lines?.[0]?.text ?? '';
+    const rightText = box.rightText ?? box.lines?.[1]?.text ?? '';
+
+    return `
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">形状・テキスト</span></div>
+        <div class="field">
+          <label>図形タイプ</label>
+          <select class="field-select" id="bxShape">
+            <option value="rect" ${sk === 'rect' ? 'selected' : ''}>矩形ボックス (横書き)</option>
+            <option value="rect-vertical" ${sk === 'rect-vertical' ? 'selected' : ''}>縦帯ボックス (縦書き)</option>
+            <option value="split" ${sk === 'split' ? 'selected' : ''}>2分割コード枠 ([左] 右)</option>
+            <option value="circle" ${sk === 'circle' ? 'selected' : ''}>丸枠スタンプ (食・注等)</option>
+            <option value="text" ${sk === 'text' ? 'selected' : ''}>枠なし自由文字</option>
+          </select>
+        </div>
+
+        ${
+          isSplit
+            ? `<div class="grid-2">
+                 <div class="field"><label>左テキスト</label><input class="field-input" id="bxLeftText" value="${esc(leftText)}"></div>
+                 <div class="field"><label>右テキスト</label><input class="field-input" id="bxRightText" value="${esc(rightText)}"></div>
+               </div>
+               <div class="inline-opts" style="margin-bottom:8px;">
+                 <label class="chk"><input type="checkbox" id="bxInnerBox" ${box.innerBox !== false ? 'checked' : ''}>左セル内枠 ([213]型)</label>
+               </div>`
+            : `<div class="field">
+                 <label>テキスト (改行で複数行)</label>
+                 <textarea class="field-textarea" id="bxText">${esc(textContent)}</textarea>
+               </div>`
+        }
+
+        <div class="grid-3">
+          <div class="field">
+            <label>文字サイズ</label>
+            <input class="field-input" type="number" step="1" id="bxSize" value="${box.size ?? 27}">
+          </div>
+          <div class="field">
+            <label>字間</label>
+            <input class="field-input" type="number" step="0.5" id="bxSpacing" value="${box.letterSpacing ?? 0}">
+          </div>
+          <div class="field">
+            <label>横幅比</label>
+            <input class="field-input" type="number" step="0.02" id="bxScaleX" value="${box.scaleX ?? 1.0}">
+          </div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">背景色・フチ色・文字色</span></div>
+
+        ${
+          !isTextOnly
+            ? `<div class="field">
+                 <label>背景色 <label class="chk"><input type="checkbox" id="bxBgNone" ${bgNone ? 'checked' : ''}>透明</label></label>
+                 <div class="color-swatches">
+                   ${BG_SWATCHES.map(
+                     (sw) =>
+                       `<button type="button" class="swatch ${!bgNone && bgVal.toLowerCase() === sw.value ? 'active' : ''}" style="background:${sw.value}" data-bx-bg="${sw.value}" title="${sw.label}"></button>`
+                   ).join('')}
+                   <input type="color" id="bxBgCustom" value="${esc(bgVal)}" style="width:28px;height:26px;padding:0;border:1px solid #111;">
+                 </div>
+               </div>
+
+               <div class="grid-2">
+                 <div class="field">
+                   <label>フチ色 <label class="chk"><input type="checkbox" id="bxBorderNone" ${borderNone ? 'checked' : ''}>なし</label></label>
+                   <div class="color-swatches">
+                     ${BORDER_SWATCHES.map(
+                       (sw) =>
+                         `<button type="button" class="swatch ${!borderNone && borderVal.toLowerCase() === sw.value ? 'active' : ''}" style="background:${sw.value}" data-bx-border="${sw.value}" title="${sw.label}"></button>`
+                     ).join('')}
+                     <input type="color" id="bxBorderCustom" value="${esc(borderVal)}" style="width:28px;height:26px;padding:0;border:1px solid #111;">
+                   </div>
+                 </div>
+                 <div class="field">
+                   <label>フチ太さ</label>
+                   <input class="field-input" type="number" step="0.2" min="0.4" max="8" id="bxBorderW" value="${box.borderWidth ?? 1.8}">
+                 </div>
+               </div>`
+            : ''
+        }
+
+        <div class="grid-2">
+          <div class="field">
+            <label>文字色</label>
+            <div class="color-swatches">
+              ${TEXT_SWATCHES.map(
+                (sw) =>
+                  `<button type="button" class="swatch ${textVal.toLowerCase() === sw.value ? 'active' : ''}" style="background:${sw.value}" data-bx-color="${sw.value}" title="${sw.label}"></button>`
+              ).join('')}
+              <input type="color" id="bxColorCustom" value="${esc(textVal)}" style="width:28px;height:26px;padding:0;border:1px solid #111;">
+            </div>
+          </div>
+          <div class="field">
+            <label>太さ</label>
+            <label class="chk" style="height:26px;"><input type="checkbox" id="bxBold" ${(box.weight ?? 400) >= 700 ? 'checked' : ''}>太字</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="sec">
+        <div class="sec-head"><span class="sec-title">位置・寸法 (mm)</span></div>
+        ${
+          isCircle
+            ? `<div class="grid-3">
+                 <div class="field"><label>中心X</label><input class="field-input" type="number" step="0.5" id="bxX" value="${toMm(box.x)}"></div>
+                 <div class="field"><label>中心Y</label><input class="field-input" type="number" step="0.5" id="bxY" value="${toMm(box.y)}"></div>
+                 <div class="field"><label>半径R</label><input class="field-input" type="number" step="0.5" id="bxR" value="${toMm(box.r ?? 24)}"></div>
+               </div>`
+            : isTextOnly
+              ? `<div class="grid-2">
+                   <div class="field"><label>X</label><input class="field-input" type="number" step="0.5" id="bxX" value="${toMm(box.x)}"></div>
+                   <div class="field"><label>Y</label><input class="field-input" type="number" step="0.5" id="bxY" value="${toMm(box.y)}"></div>
+                 </div>`
+              : `<div class="grid-2">
+                   <div class="field"><label>左端X</label><input class="field-input" type="number" step="0.5" id="bxX" value="${toMm(box.x)}"></div>
+                   <div class="field"><label>上端Y</label><input class="field-input" type="number" step="0.5" id="bxY" value="${toMm(box.y)}"></div>
+                 </div>
+                 <div class="grid-2">
+                   <div class="field"><label>幅W</label><input class="field-input" type="number" step="0.5" id="bxW" value="${toMm(box.w ?? 140)}"></div>
+                   <div class="field"><label>高さH</label><input class="field-input" type="number" step="0.5" id="bxH" value="${toMm(box.h ?? 44)}"></div>
+                 </div>`
+        }
+      </div>
+    `;
+  }
+
+  function bindBoxFormEvents(boxRef) {
+    const getBox = (p) => (p.boxes || []).find((b) => b.id === boxRef.id);
+
+    container.querySelector('#bxShape').addEventListener('change', (e) => {
+      const val = e.target.value;
+      store.mutate((d, p) => {
+        const b = getBox(p);
+        if (!b) return;
+        const curText = b.lines ? b.lines.map((l) => l.text).join('\n') : b.text || b.leftText || '';
+        delete b.lines;
+        delete b.innerRect;
+        delete b.yStart;
+        delete b.dy;
+        if (val === 'rect') {
+          b.shape = 'rect';
+          b.vertical = false;
+          b.text = curText;
+          b.w = b.w ?? 150;
+          b.h = b.h ?? 44;
+        } else if (val === 'rect-vertical') {
+          b.shape = 'rect';
+          b.vertical = true;
+          b.text = curText.replace(/\n/g, '');
+          b.w = Math.min(b.w ?? 48, 60);
+          b.h = Math.max(b.h ?? 130, 110);
+        } else if (val === 'split') {
+          b.shape = 'split';
+          b.vertical = false;
+          b.leftText = (b.leftText ?? curText.slice(0, 3)) || '213';
+          b.rightText = b.rightText ?? '00';
+          b.w = b.w ?? 136;
+          b.h = b.h ?? 51;
+          b.innerBox = true;
+        } else if (val === 'circle') {
+          b.shape = 'circle';
+          b.vertical = false;
+          b.text = curText.slice(0, 2) || '食';
+          b.r = b.r ?? 24;
+          if (!b.border || b.border === 'none') b.border = '#cf2e2e';
+        } else if (val === 'text') {
+          b.shape = 'text';
+          b.vertical = false;
+          b.text = curText;
+        }
+      });
+    });
+
+    const bxText = container.querySelector('#bxText');
+    if (bxText) {
+      bxText.addEventListener('input', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (!b) return;
+          b.text = e.target.value;
+          delete b.lines;
+          delete b.yStart;
+        }, { recordUndo: false, reason: 'live' });
+      });
+    }
+
+    const bxLeft = container.querySelector('#bxLeftText');
+    if (bxLeft) {
+      bxLeft.addEventListener('input', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (!b) return;
+          b.shape = 'split';
+          b.leftText = e.target.value;
+          b.rightText = b.rightText ?? b.lines?.[1]?.text ?? '';
+          delete b.innerRect;
+          delete b.lines;
+        }, { recordUndo: false, reason: 'live' });
+      });
+      container.querySelector('#bxRightText').addEventListener('input', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (!b) return;
+          b.shape = 'split';
+          b.leftText = b.leftText ?? b.lines?.[0]?.text ?? '';
+          b.rightText = e.target.value;
+          delete b.innerRect;
+          delete b.lines;
+        }, { recordUndo: false, reason: 'live' });
+      });
+      container.querySelector('#bxInnerBox').addEventListener('change', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (!b) return;
+          b.shape = 'split';
+          b.leftText = b.leftText ?? b.lines?.[0]?.text ?? '';
+          b.rightText = b.rightText ?? b.lines?.[1]?.text ?? '';
+          delete b.innerRect;
+          delete b.lines;
+          b.innerBox = e.target.checked;
+        }, { reason: 'live' });
+      });
+    }
+
+    container.querySelector('#bxSize').addEventListener('input', (e) => {
+      store.mutate((d, p) => {
+        const b = getBox(p);
+        const v = parseFloat(e.target.value);
+        if (b && Number.isFinite(v)) {
+          b.size = v;
+          delete b.dy;
+          if (b.lines) b.lines.forEach((ln) => (ln.size = v));
+        }
+      }, { recordUndo: false, reason: 'live' });
+    });
+
+    container.querySelector('#bxSpacing').addEventListener('input', (e) => {
+      store.mutate((d, p) => {
+        const b = getBox(p);
+        const v = parseFloat(e.target.value);
+        if (b && Number.isFinite(v)) b.letterSpacing = v;
+      }, { recordUndo: false, reason: 'live' });
+    });
+
+    container.querySelector('#bxScaleX').addEventListener('input', (e) => {
+      store.mutate((d, p) => {
+        const b = getBox(p);
+        const v = parseFloat(e.target.value);
+        if (b && Number.isFinite(v) && v > 0.2) b.scaleX = v;
+      }, { recordUndo: false, reason: 'live' });
+    });
+
+    const bgNone = container.querySelector('#bxBgNone');
+    if (bgNone) {
+      bgNone.addEventListener('change', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (!b) return;
+          b.bg = e.target.checked ? 'none' : container.querySelector('#bxBgCustom').value || '#f7ea18';
+        });
+      });
+      container.querySelectorAll('[data-bx-bg]').forEach((sw) => {
+        sw.addEventListener('click', () => {
+          store.mutate((d, p) => {
+            const b = getBox(p);
+            if (b) b.bg = sw.dataset.bxBg;
+          });
+        });
+      });
+      container.querySelector('#bxBgCustom').addEventListener('input', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (b) b.bg = e.target.value;
+        }, { recordUndo: false, reason: 'live' });
+        bgNone.checked = false;
+      });
+    }
+
+    const bdNone = container.querySelector('#bxBorderNone');
+    if (bdNone) {
+      bdNone.addEventListener('change', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (!b) return;
+          b.border = e.target.checked ? 'none' : container.querySelector('#bxBorderCustom').value || '#22262a';
+        });
+      });
+      container.querySelectorAll('[data-bx-border]').forEach((sw) => {
+        sw.addEventListener('click', () => {
+          store.mutate((d, p) => {
+            const b = getBox(p);
+            if (b) b.border = sw.dataset.bxBorder;
+          });
+        });
+      });
+      container.querySelector('#bxBorderCustom').addEventListener('input', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (b) b.border = e.target.value;
+        }, { recordUndo: false, reason: 'live' });
+        bdNone.checked = false;
+      });
+      container.querySelector('#bxBorderW').addEventListener('input', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          const v = parseFloat(e.target.value);
+          if (b && Number.isFinite(v)) b.borderWidth = v;
+        }, { recordUndo: false, reason: 'live' });
+      });
+    }
+
+    container.querySelectorAll('[data-bx-color]').forEach((sw) => {
+      sw.addEventListener('click', () => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (!b) return;
+          b.color = sw.dataset.bxColor;
+          if (b.lines) b.lines.forEach((ln) => (ln.color = b.color));
+        });
+      });
+    });
+
+    container.querySelector('#bxColorCustom').addEventListener('input', (e) => {
+      store.mutate((d, p) => {
+        const b = getBox(p);
+        if (!b) return;
+        b.color = e.target.value;
+        if (b.lines) b.lines.forEach((ln) => (ln.color = b.color));
+      }, { recordUndo: false, reason: 'live' });
+    });
+
+    container.querySelector('#bxBold').addEventListener('change', (e) => {
+      store.mutate((d, p) => {
+        const b = getBox(p);
+        if (!b) return;
+        b.weight = e.target.checked ? 700 : 400;
+        if (b.lines) b.lines.forEach((ln) => (ln.weight = b.weight));
+      }, { reason: 'live' });
+    });
+
+    const bxX = container.querySelector('#bxX');
+    const bxY = container.querySelector('#bxY');
+    bxX.addEventListener('input', (e) => {
+      store.mutate((d, p) => {
+        const b = getBox(p);
+        if (!b) return;
+        const nx = fromMm(e.target.value, b.x);
+        const dx = nx - (b.x ?? 0);
+        b.x = nx;
+        if (b.innerRect) b.innerRect.x += dx;
+        if (b.lines) b.lines.forEach((ln) => { if (ln.x !== undefined) ln.x += dx; });
+      }, { recordUndo: false, reason: 'live' });
+    });
+    bxY.addEventListener('input', (e) => {
+      store.mutate((d, p) => {
+        const b = getBox(p);
+        if (!b) return;
+        const ny = fromMm(e.target.value, b.y);
+        const dy = ny - (b.y ?? 0);
+        b.y = ny;
+        if (b.yStart !== undefined) b.yStart += dy;
+        if (b.innerRect) b.innerRect.y += dy;
+        if (b.lines) b.lines.forEach((ln) => { if (ln.y !== undefined) ln.y += dy; });
+      }, { recordUndo: false, reason: 'live' });
+    });
+
+    const bxW = container.querySelector('#bxW');
+    if (bxW) {
+      bxW.addEventListener('input', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (!b) return;
+          b.w = Math.max(20, fromMm(e.target.value, b.w ?? 140));
+          if (b.innerRect) {
+            b.shape = 'split';
+            b.leftText = b.leftText ?? b.lines?.[0]?.text ?? '';
+            b.rightText = b.rightText ?? b.lines?.[1]?.text ?? '';
+            delete b.innerRect;
+            delete b.lines;
+          }
+        }, { recordUndo: false, reason: 'live' });
+      });
+      container.querySelector('#bxH').addEventListener('input', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (!b) return;
+          b.h = Math.max(20, fromMm(e.target.value, b.h ?? 44));
+          delete b.yStart;
+          if (b.innerRect) {
+            b.shape = 'split';
+            b.leftText = b.leftText ?? b.lines?.[0]?.text ?? '';
+            b.rightText = b.rightText ?? b.lines?.[1]?.text ?? '';
+            delete b.innerRect;
+            delete b.lines;
+          }
+        }, { recordUndo: false, reason: 'live' });
+      });
+    }
+
+    const bxR = container.querySelector('#bxR');
+    if (bxR) {
+      bxR.addEventListener('input', (e) => {
+        store.mutate((d, p) => {
+          const b = getBox(p);
+          if (b) b.r = Math.max(10, fromMm(e.target.value, b.r ?? 24));
+        }, { recordUndo: false, reason: 'live' });
+      });
+    }
   }
 
   return { render };

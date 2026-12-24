@@ -369,6 +369,54 @@ function interpolateXAtY(segments, y, preferIndex = null) {
 /**
  * 折返しスタイルの正規化（後方互換: 'white' / 'yellow' も解釈）
  */
+function appendBoxResizeHandles(handlesG, box) {
+  if (!handlesG) return;
+  handlesG.appendChild(
+    el('rect', {
+      x: box.x - 4,
+      y: box.y - 4,
+      width: box.w + 8,
+      height: box.h + 8,
+      fill: 'none',
+      stroke: '#111111',
+      'stroke-width': 1.4,
+      'stroke-dasharray': '4 3',
+      'pointer-events': 'none',
+    })
+  );
+  const hs = 10;
+  // Right-edge X-only width resize handle
+  handlesG.appendChild(
+    el('rect', {
+      x: box.x + box.w - hs / 2,
+      y: box.y + box.h / 2 - hs / 2,
+      width: hs,
+      height: hs,
+      fill: '#ffffff',
+      stroke: '#111111',
+      'stroke-width': 2.0,
+      'data-drag-kind': 'box-w',
+      'data-drag-id': box.id || '',
+      class: 'drag-x handle-visible',
+    })
+  );
+  // Bottom-edge Y-only height resize handle
+  handlesG.appendChild(
+    el('rect', {
+      x: box.x + box.w / 2 - hs / 2,
+      y: box.y + box.h - hs / 2,
+      width: hs,
+      height: hs,
+      fill: '#ffffff',
+      stroke: '#111111',
+      'stroke-width': 2.0,
+      'data-drag-kind': 'box-h',
+      'data-drag-id': box.id || '',
+      class: 'drag-y handle-visible',
+    })
+  );
+}
+
 export function resolveTurnaroundStyle(c) {
   const s = c.style || 'circle-white';
   if (s === 'white') return 'circle-white';
@@ -385,6 +433,7 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     selectedTripId = null,
     selectedStationId = null,
     selectedTurnaroundId = null,
+    selectedBoxId = null,
     forExport = false,
   } = options;
 
@@ -1090,79 +1139,305 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
   svg.appendChild(badgesG);
 
   // =========================================================================
-  // 5. BOXES (Preset annotation boxes, yellow labels, vertical bands)
+  // 5. BOXES & ANNOTATIONS (Rect / Vertical Band / Split Code / Circle Stamp / Free Text)
   // =========================================================================
   const boxesG = el('g', { id: 'layer-boxes' });
   for (const box of page.boxes || []) {
-    boxesG.appendChild(
-      el('rect', {
-        x: box.x,
-        y: box.y,
-        width: box.w,
-        height: box.h,
-        fill: box.bg ?? '#ffffff',
-        stroke: box.border ?? 'none',
-        'stroke-width': box.border ? (box.borderWidth ?? 1.8) : undefined,
-      })
-    );
+    const shape = box.shape || (box.innerRect ? 'split' : 'rect');
+    const isSelBox = !forExport && selectedBoxId && box.id === selectedBoxId;
+    const bg = box.bg && box.bg !== 'none' ? box.bg : 'none';
+    const border = box.border && box.border !== 'none' ? box.border : 'none';
+    const gAttrs = forExport
+      ? {}
+      : { 'data-drag-kind': 'box', 'data-drag-id': box.id || '', class: 'drag-axis' };
+    const bgG = el('g', gAttrs);
 
-    if (box.innerRect) {
-      boxesG.appendChild(
-        el('rect', {
-          x: box.innerRect.x,
-          y: box.innerRect.y,
-          width: box.innerRect.w,
-          height: box.innerRect.h,
-          fill: 'none',
-          stroke: box.innerRect.border ?? '#22262a',
-          'stroke-width': box.innerRect.borderWidth ?? 1.8,
+    if (shape === 'circle') {
+      const r = box.r ?? 24;
+      bgG.appendChild(
+        el('circle', {
+          cx: box.x,
+          cy: box.y,
+          r,
+          fill: bg === 'none' ? 'transparent' : bg,
+          stroke: border === 'none' ? 'none' : border,
+          'stroke-width': border !== 'none' ? (box.borderWidth ?? 2.4) : undefined,
         })
       );
-    }
-
-    if (box.vertical) {
-      boxesG.appendChild(
-        verticalText({
-          text: box.text,
-          x: box.x + box.w / 2,
-          yStart: box.yStart ?? box.y + 30,
-          step: box.step ?? 29,
-          size: box.size ?? 26,
-          weight: box.weight ?? 700,
-          color: box.color ?? '#111417',
-          scaleX: box.scaleX ?? 1.0,
-        })
-      );
-    } else if (box.lines) {
-      box.lines.forEach((ln) => {
-        boxesG.appendChild(
+      if (box.text) {
+        const sz = box.size ?? Math.round(r * 1.25);
+        bgG.appendChild(
           scaledText({
-            text: ln.text,
-            x: ln.x ?? box.x + box.w / 2,
-            y: ln.y,
-            size: ln.size ?? 22,
-            weight: ln.weight ?? 700,
-            color: ln.color ?? '#111417',
-            scaleX: ln.scaleX ?? 0.94,
-            anchor: ln.anchor ?? 'middle',
-            letterSpacing: ln.letterSpacing ?? 0,
+            text: String(box.text),
+            x: box.x,
+            y: box.y + (box.dy ?? Math.round(sz * 0.36)),
+            size: sz,
+            weight: box.weight ?? 700,
+            color: box.color ?? '#cf2e2e',
+            scaleX: box.scaleX ?? 1.0,
           })
         );
-      });
-    } else if (box.text) {
-      boxesG.appendChild(
-        scaledText({
-          text: box.text,
-          x: box.x + box.w / 2,
-          y: box.y + box.h / 2 + (box.dy ?? 10),
-          size: box.size ?? 27,
-          weight: box.weight ?? 400,
-          color: box.color ?? '#111417',
-          scaleX: box.scaleX ?? 1.0,
-          letterSpacing: box.letterSpacing ?? 0,
+      }
+      if (isSelBox) {
+        handlesG.appendChild(
+          el('circle', {
+            cx: box.x,
+            cy: box.y,
+            r: r + 5,
+            fill: 'none',
+            stroke: '#111111',
+            'stroke-width': 1.4,
+            'stroke-dasharray': '4 3',
+            'pointer-events': 'none',
+          })
+        );
+      }
+    } else if (shape === 'text') {
+      // Legacy / borderless text anchored at (x, y)
+      const txtLines = String(box.text || '').split('\n');
+      const sz = box.size ?? 30;
+      const lineStep = box.step ?? Math.round(sz * 1.25);
+      if (box.vertical) {
+        bgG.appendChild(
+          verticalText({
+            text: box.text,
+            x: box.x,
+            yStart: box.y,
+            step: box.step ?? 34,
+            size: sz,
+            weight: box.weight ?? 700,
+            color: box.color ?? '#111417',
+            scaleX: box.scaleX ?? 1.0,
+          })
+        );
+      } else {
+        txtLines.forEach((lineStr, idx) => {
+          bgG.appendChild(
+            scaledText({
+              text: lineStr,
+              x: box.x,
+              y: box.y + idx * lineStep,
+              size: sz,
+              weight: box.weight ?? 700,
+              color: box.color ?? '#111417',
+              scaleX: box.scaleX ?? 1.0,
+              anchor: box.anchor ?? 'middle',
+              letterSpacing: box.letterSpacing ?? 0,
+            })
+          );
+        });
+      }
+      if (isSelBox) {
+        const estW = Math.max(60, Math.max(...txtLines.map((s) => [...s].length)) * sz * (box.scaleX ?? 1) + 16);
+        const estH = txtLines.length * lineStep;
+        handlesG.appendChild(
+          el('rect', {
+            x: box.x - estW / 2,
+            y: box.y - sz * 0.9,
+            width: estW,
+            height: estH,
+            fill: 'none',
+            stroke: '#111111',
+            'stroke-width': 1.4,
+            'stroke-dasharray': '4 3',
+            'pointer-events': 'none',
+          })
+        );
+      }
+    } else if (shape === 'split') {
+      // 2-column code box (e.g. [213] 00)
+      bgG.appendChild(
+        el('rect', {
+          x: box.x,
+          y: box.y,
+          width: box.w,
+          height: box.h,
+          fill: bg === 'none' ? 'transparent' : bg,
+          stroke: border === 'none' ? 'none' : border,
+          'stroke-width': border !== 'none' ? (box.borderWidth ?? 1.5) : undefined,
         })
       );
+
+      if (box.innerRect && box.lines) {
+        // Exact legacy preset preservation (P11 [213] 00)
+        bgG.appendChild(
+          el('rect', {
+            x: box.innerRect.x,
+            y: box.innerRect.y,
+            width: box.innerRect.w,
+            height: box.innerRect.h,
+            fill: 'none',
+            stroke: box.innerRect.border ?? '#22262a',
+            'stroke-width': box.innerRect.borderWidth ?? 1.6,
+          })
+        );
+        box.lines.forEach((ln) => {
+          bgG.appendChild(
+            scaledText({
+              text: ln.text,
+              x: ln.x ?? box.x + box.w / 2,
+              y: ln.y,
+              size: ln.size ?? 31,
+              weight: ln.weight ?? 400,
+              color: ln.color ?? box.color ?? '#111417',
+              scaleX: ln.scaleX ?? 1.0,
+              anchor: ln.anchor ?? 'middle',
+              letterSpacing: ln.letterSpacing ?? 0,
+            })
+          );
+        });
+      } else {
+        const ratio = box.splitRatio ?? 0.56;
+        const leftW = Math.round(box.w * ratio);
+        const pad = 6;
+        const strokeCol = border !== 'none' ? border : '#22262a';
+        if (box.innerBox !== false) {
+          bgG.appendChild(
+            el('rect', {
+              x: box.x + pad + 2,
+              y: box.y + pad,
+              width: Math.max(12, leftW - pad - 4),
+              height: Math.max(12, box.h - pad * 2),
+              fill: 'none',
+              stroke: strokeCol,
+              'stroke-width': box.borderWidth ?? 1.6,
+            })
+          );
+        } else {
+          bgG.appendChild(
+            el('line', {
+              x1: box.x + leftW,
+              y1: box.y,
+              x2: box.x + leftW,
+              y2: box.y + box.h,
+              stroke: strokeCol,
+              'stroke-width': box.borderWidth ?? 1.6,
+            })
+          );
+        }
+        const sz = box.size ?? 30;
+        const ty = box.y + box.h / 2 + Math.round(sz * 0.36);
+        bgG.appendChild(
+          scaledText({
+            text: String(box.leftText ?? ''),
+            x: box.x + leftW / 2 + 2,
+            y: ty,
+            size: sz,
+            weight: box.weight ?? 400,
+            color: box.color ?? '#111417',
+            scaleX: box.scaleX ?? 1.0,
+            letterSpacing: 2,
+          })
+        );
+        bgG.appendChild(
+          scaledText({
+            text: String(box.rightText ?? ''),
+            x: box.x + leftW + (box.w - leftW) / 2,
+            y: ty,
+            size: sz,
+            weight: box.weight ?? 400,
+            color: box.color ?? '#111417',
+            scaleX: box.scaleX ?? 1.0,
+          })
+        );
+      }
+
+      if (isSelBox) {
+        appendBoxResizeHandles(handlesG, box);
+      }
+    } else {
+      // Standard rectangular box (horizontal multi-line OR vertical band; supports transparent bg / no border)
+      bgG.appendChild(
+        el('rect', {
+          x: box.x,
+          y: box.y,
+          width: box.w,
+          height: box.h,
+          fill: bg === 'none' ? 'transparent' : bg,
+          stroke: border === 'none' ? 'none' : border,
+          'stroke-width': border !== 'none' ? (box.borderWidth ?? 1.8) : undefined,
+        })
+      );
+
+      if (box.vertical) {
+        const chars = [...String(box.text || '').replace(/\n/g, '')];
+        const sz = box.size ?? 26;
+        const step = box.step ?? (chars.length > 1 ? Math.min(34, (box.h - 20) / chars.length) : 29);
+        const autoYStart =
+          chars.length > 0
+            ? box.y + (box.h - (chars.length - 1) * step) / 2 + Math.round(sz * 0.35)
+            : box.y + box.h / 2;
+        bgG.appendChild(
+          verticalText({
+            text: chars.join(''),
+            x: box.x + box.w / 2,
+            yStart: box.yStart ?? autoYStart,
+            step,
+            size: sz,
+            weight: box.weight ?? 700,
+            color: box.color ?? '#111417',
+            scaleX: box.scaleX ?? 1.0,
+          })
+        );
+      } else if (box.lines) {
+        box.lines.forEach((ln) => {
+          bgG.appendChild(
+            scaledText({
+              text: ln.text,
+              x: ln.x ?? box.x + box.w / 2,
+              y: ln.y,
+              size: ln.size ?? 22,
+              weight: ln.weight ?? 700,
+              color: ln.color ?? box.color ?? '#111417',
+              scaleX: ln.scaleX ?? 0.94,
+              anchor: ln.anchor ?? 'middle',
+              letterSpacing: ln.letterSpacing ?? 0,
+            })
+          );
+        });
+      } else if (box.text) {
+        const lines = String(box.text).split('\n');
+        const sz = box.size ?? 27;
+        if (lines.length === 1) {
+          bgG.appendChild(
+            scaledText({
+              text: lines[0],
+              x: box.x + box.w / 2,
+              y: box.y + box.h / 2 + (box.dy ?? Math.round(sz * 0.36)),
+              size: sz,
+              weight: box.weight ?? 400,
+              color: box.color ?? '#111417',
+              scaleX: box.scaleX ?? 1.0,
+              letterSpacing: box.letterSpacing ?? 0,
+            })
+          );
+        } else {
+          const lineH = Math.round(sz * 1.24);
+          const totalH = (lines.length - 1) * lineH;
+          const firstY = box.y + box.h / 2 - totalH / 2 + Math.round(sz * 0.35);
+          lines.forEach((lineStr, idx) => {
+            bgG.appendChild(
+              scaledText({
+                text: lineStr,
+                x: box.x + box.w / 2,
+                y: firstY + idx * lineH,
+                size: sz,
+                weight: box.weight ?? 700,
+                color: box.color ?? '#111417',
+                scaleX: box.scaleX ?? 1.0,
+                letterSpacing: box.letterSpacing ?? 0,
+              })
+            );
+          });
+        }
+      }
+
+      if (isSelBox) {
+        appendBoxResizeHandles(handlesG, box);
+      }
     }
+
+    boxesG.appendChild(bgG);
   }
   svg.appendChild(boxesG);
 

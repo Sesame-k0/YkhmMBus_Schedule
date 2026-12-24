@@ -268,15 +268,210 @@ export function normalizeDocument(raw) {
   if (!doc.meta.effectiveDate) {
     doc.meta.effectiveDate = { enabled: false, text: '', position: 'top-left', x: 231, y: 178, w: 102, h: 52 };
   }
-  doc.pages = doc.pages.map((p, idx) => ({
-    id: p.id || `page-${idx + 1}`,
-    stations: Array.isArray(p.stations) ? p.stations : [],
-    trips: Array.isArray(p.trips) ? p.trips : [],
-    turnarounds: Array.isArray(p.turnarounds) ? p.turnarounds : [],
-    backArrow: p.backArrow || { enabled: false, x: 1376, y: 486 },
-    boxes: Array.isArray(p.boxes) ? p.boxes : [],
-    labels: Array.isArray(p.labels) ? p.labels : [],
-    handwriting: Array.isArray(p.handwriting) ? p.handwriting : [],
-  }));
+  doc.pages = doc.pages.map((p, idx) => {
+    const boxes = Array.isArray(p.boxes)
+      ? p.boxes.map((b, bi) => ({ id: b.id || `box-${idx + 1}-${bi + 1}`, ...b }))
+      : [];
+    // Migrate legacy page.labels into unified boxes (shape: 'text') while preserving exact rendering
+    if (Array.isArray(p.labels) && p.labels.length > 0) {
+      p.labels.forEach((lb, li) => {
+        boxes.push({
+          id: lb.id || `lbl-${idx + 1}-${li + 1}`,
+          shape: 'text',
+          text: lb.text || '',
+          x: lb.x ?? 700,
+          y: lb.y ?? 300,
+          vertical: !!lb.vertical,
+          step: lb.step,
+          size: lb.size ?? 30,
+          weight: lb.weight ?? 700,
+          color: lb.color ?? '#111417',
+          scaleX: lb.scaleX ?? 1.0,
+          anchor: lb.anchor ?? 'middle',
+          letterSpacing: lb.letterSpacing ?? 0,
+        });
+      });
+    }
+    return {
+      id: p.id || `page-${idx + 1}`,
+      stations: Array.isArray(p.stations) ? p.stations : [],
+      trips: Array.isArray(p.trips) ? p.trips : [],
+      turnarounds: Array.isArray(p.turnarounds) ? p.turnarounds : [],
+      backArrow: p.backArrow || { enabled: false, x: 1376, y: 486 },
+      boxes,
+      labels: [],
+      handwriting: Array.isArray(p.handwriting) ? p.handwriting : [],
+    };
+  });
   return doc;
+}
+
+/**
+ * 実物資料（28枚）に基づく図中テキストボックス・図形プリセット生成
+ */
+export function createAnnotationPreset(presetKey) {
+  const id = genId('box');
+  switch (presetKey) {
+    case 'station-yellow':
+      return {
+        id,
+        shape: 'rect',
+        text: '経由地名',
+        x: 740,
+        y: 300,
+        w: 150,
+        h: 44,
+        bg: '#f7ea18',
+        border: '#22262a',
+        borderWidth: 1.6,
+        color: '#111417',
+        size: 27,
+        weight: 400,
+        scaleX: 0.96,
+      };
+    case 'station-white':
+      return {
+        id,
+        shape: 'rect',
+        text: '停留所名',
+        x: 740,
+        y: 360,
+        w: 146,
+        h: 44,
+        bg: '#ffffff',
+        border: '#22262a',
+        borderWidth: 1.8,
+        color: '#111417',
+        size: 27,
+        weight: 700,
+        scaleX: 1.0,
+      };
+    case 'band-vertical-warn':
+      return {
+        id,
+        shape: 'rect',
+        vertical: true,
+        text: '早着注意',
+        x: 620,
+        y: 740,
+        w: 50,
+        h: 126,
+        bg: '#f7ea18',
+        border: 'none',
+        borderWidth: 1.6,
+        color: '#111417',
+        size: 26,
+        weight: 700,
+        scaleX: 1.0,
+      };
+    case 'band-vertical-dh':
+      return {
+        id,
+        shape: 'rect',
+        vertical: true,
+        text: '車庫へ回送',
+        x: 920,
+        y: 740,
+        w: 42,
+        h: 185,
+        bg: '#ffffff',
+        border: '#22262a',
+        borderWidth: 1.6,
+        color: '#111417',
+        size: 24,
+        weight: 700,
+        scaleX: 0.96,
+      };
+    case 'split-code':
+      return {
+        id,
+        shape: 'split',
+        leftText: '213',
+        rightText: '00',
+        x: 590,
+        y: 660,
+        w: 136,
+        h: 51,
+        bg: '#f7ea18',
+        border: '#22262a',
+        borderWidth: 1.5,
+        color: '#111417',
+        size: 31,
+        weight: 400,
+        scaleX: 1.0,
+        splitRatio: 0.56,
+        innerBox: true,
+      };
+    case 'warning-red':
+      return {
+        id,
+        shape: 'rect',
+        text: '新羽駅前\n一時停止',
+        x: 660,
+        y: 185,
+        w: 300,
+        h: 124,
+        bg: 'none',
+        border: 'none',
+        borderWidth: 2.0,
+        color: '#cb3830',
+        size: 50,
+        weight: 700,
+        scaleX: 1.0,
+        letterSpacing: 6,
+      };
+    case 'badge-fill':
+      return {
+        id,
+        shape: 'rect',
+        text: '始発',
+        x: 240,
+        y: 590,
+        w: 106,
+        h: 42,
+        bg: '#4b86c6',
+        border: 'none',
+        borderWidth: 1.6,
+        color: '#ffffff',
+        size: 26,
+        weight: 700,
+        scaleX: 1.0,
+        letterSpacing: 4,
+      };
+    case 'circle-stamp':
+      return {
+        id,
+        shape: 'circle',
+        text: '食',
+        x: 840,
+        y: 720,
+        r: 24,
+        bg: '#ffffff',
+        border: '#cf2e2e',
+        borderWidth: 2.4,
+        color: '#cf2e2e',
+        size: 30,
+        weight: 700,
+        scaleX: 1.0,
+      };
+    case 'warning-frame-red':
+      return {
+        id,
+        shape: 'rect',
+        text: '一時停止厳守',
+        x: 680,
+        y: 200,
+        w: 220,
+        h: 50,
+        bg: '#ffffff',
+        border: '#cf2e2e',
+        borderWidth: 2.6,
+        color: '#cf2e2e',
+        size: 28,
+        weight: 700,
+        scaleX: 1.0,
+      };
+    default:
+      return createAnnotationPreset('station-yellow');
+  }
 }

@@ -7,12 +7,13 @@ const STORAGE_KEY = 'ykhmmbus_schedule_doc_v2';
 const MAX_HISTORY = 30;
 
 export function createStore(initialDoc) {
-  let doc = deepClone(initialDoc);
+  let doc = normalizeDocument(initialDoc);
   let pageIndex = 0;
-  let activeTab = 'meta'; // 'meta' | 'stations' | 'trips' | 'turnarounds'
+  let activeTab = 'meta'; // 'meta' | 'stations' | 'trips' | 'turnarounds' | 'boxes'
   let selectedTripId = doc.pages[0]?.trips?.[0]?.id || null;
   let selectedStationId = null;
   let selectedTurnaroundId = null;
+  let selectedBoxId = doc.pages[0]?.boxes?.[0]?.id || null;
   const undoStack = [];
   const listeners = new Set();
 
@@ -93,6 +94,14 @@ export function createStore(initialDoc) {
       return selectedTurnaroundId;
     },
 
+    getSelectedBoxId() {
+      const page = this.getPage();
+      if (!page.boxes.some((b) => b.id === selectedBoxId)) {
+        selectedBoxId = page.boxes[0]?.id || null;
+      }
+      return selectedBoxId;
+    },
+
     getUi() {
       return ui;
     },
@@ -129,12 +138,20 @@ export function createStore(initialDoc) {
       notify('selection');
     },
 
+    setSelectedBoxId(id) {
+      selectedBoxId = id;
+      selectedStationId = null;
+      selectedTurnaroundId = null;
+      notify('selection');
+    },
+
     setPageIndex(idx) {
       if (idx >= 0 && idx < doc.pages.length) {
         pageIndex = idx;
         selectedTripId = doc.pages[pageIndex].trips[0]?.id || null;
         selectedStationId = null;
         selectedTurnaroundId = null;
+        selectedBoxId = doc.pages[pageIndex].boxes[0]?.id || null;
         notify('page');
       }
     },
@@ -161,6 +178,7 @@ export function createStore(initialDoc) {
       selectedTripId = doc.pages[0]?.trips?.[0]?.id || null;
       selectedStationId = null;
       selectedTurnaroundId = null;
+      selectedBoxId = doc.pages[0]?.boxes?.[0]?.id || null;
       if (save) persist();
       notify('load');
     },
@@ -181,6 +199,7 @@ export function createStore(initialDoc) {
         doc = normalizeDocument(parsed);
         pageIndex = 0;
         selectedTripId = doc.pages[0]?.trips?.[0]?.id || null;
+        selectedBoxId = doc.pages[0]?.boxes?.[0]?.id || null;
         return true;
       } catch {
         return false;
