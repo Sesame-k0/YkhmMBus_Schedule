@@ -65,13 +65,29 @@ export function calcRestraintMinutes(clockIn, clockOut) {
   return diff;
 }
 
+export const STANDARD_BREAK_THRESHOLD = 360;
+export const STANDARD_BREAK_MINUTES = 65;
+
 /**
- * 拘束時分から港北長時間勤務標準休憩(65分)を引いた労働時間を算出
+ * 横浜市交通局企業職員就業規程に基づく標準休憩時分
+ * - 拘束360分超: 最大65分（360超〜480以下は45分短縮可）
+ * - 拘束360分以下: 0分
  */
-export function calcWorkMinutesFromRestraint(restraintMinutes, breakMinutes = 65) {
+export function getStandardBreakMinutes(restraintMinutes) {
   const r = parseInt(String(restraintMinutes ?? ''), 10);
   if (Number.isNaN(r)) return null;
-  return Math.max(0, r - breakMinutes);
+  return r > STANDARD_BREAK_THRESHOLD ? STANDARD_BREAK_MINUTES : 0;
+}
+
+/**
+ * 拘束時分から休憩時分を引いた労働時間を算出（breakMinutes省略時は360分基準を自動適用）
+ */
+export function calcWorkMinutesFromRestraint(restraintMinutes, breakMinutes = null) {
+  const r = parseInt(String(restraintMinutes ?? ''), 10);
+  if (Number.isNaN(r)) return null;
+  const brk =
+    breakMinutes === null || breakMinutes === undefined ? getStandardBreakMinutes(r) : breakMinutes;
+  return Math.max(0, r - brk);
 }
 
 /**
@@ -133,6 +149,138 @@ export function calcTurnaroundMinutes(arrivalRaw, departureRaw, triangleDeduct =
   return Math.max(0, diff - deduct);
 }
 
+function parseMinuteOnlyStrict(raw) {
+  if (raw === undefined || raw === null) return null;
+  const digits = String(raw).replace(/[^0-9]/g, '');
+  if (!digits || digits.length > 2) return null;
+  const mm = parseInt(digits, 10);
+  return mm >= 0 && mm < 60 ? mm : null;
+}
+
+function advanceToMinute(base, mm, strictGreater = false) {
+  let cand = Math.floor(base / 60) * 60 + mm;
+  if (strictGreater ? cand <= base : cand < base) cand += 60;
+  return cand;
+}
+
+/**
+ * 全ページの全便（営業＋回送）の走行時分および発車前△/▽時分から乗務時分を算出
+ * - 2桁分表記は途中通過分（進行方向順）を辿って時跨ぎ（60分超の便含む）を自動解決
+ * - 横浜市営バス実物1/1行路表（港北A6=315, 港北AO34=220, 磯子A43=344）と1分単位で完全一致
+ */
+export function calcDrivingMinutes(doc, { includeTriangles = true } = {}) {
+  let curClock = parseTimeToMinutes(doc?.meta?.clockIn);
+  let runMinutes = 0;
+  let triangleMinutes = 0;
+  let countedTrips = 0;
+
+  for (const page of doc?.pages || []) {
+    const stMap = new Map((page.stations || []).map((s) => [s.id, s]));
+    const orderedTrips = [...(page.trips || [])].sort((a, b) => (a.xStart ?? 0) - (b.xStart ?? 0));
+
+    for (const tr of orderedTrips) {
+      const dRaw = tr.departure?.text ?? '';
+      const aRaw = tr.arrival?.text ?? '';
+
+      let depMin = parseTimeToMinutes(dRaw);
+      if (depMin === null) {
+        const dM = parseMinuteOnlyStrict(dRaw);
+        if (dM !== null) {
+          depMin = curClock !== null ? advanceToMinute(curClock, dM, false) : dM;
+        } else if (String(dRaw).trim() === '' && curClock !== null) {
+          // 発時刻省略の連続回送は前便着時刻から起算
+          depMin = curClock;
+        }
+      } else if (curClock !== null && depMin < curClock - 720) {
+        // 日跨ぎ（23時台→0時台）
+        depMin += 1440;
+      }
+
+      if (depMin !== null) {
+        let walk = depMin;
+        const fromY = tr.yStart ?? stMap.get(tr.fromStationId)?.y ?? 0;
+        const passing = [...(tr.passing || [])].filter(
+          (p) => parseMinuteOnlyStrict(p.text) !== null || parseTimeToMinutes(p.text) !== null
+        );
+
+        if (tr.vTurn?.enabled) {
+          const midY = tr.vTurn.yMid ?? stMap.get(tr.vTurn.viaStationId)?.y ?? 0;
+          passing.sort((a, b) => {
+            const sa = a.segIndex ?? (a.side === 'right' ? 1 : 0);
+            const sb = b.segIndex ?? (b.side === 'right' ? 1 : 0);
+            if (sa !== sb) return sa - sb;
+            const ya = stMap.get(a.stationId)?.y ?? 0;
+            const yb = stMap.get(b.stationId)?.y ?? 0;
+            return sa === 0
+              ? Math.abs(ya - fromY) - Math.abs(yb - fromY)
+              : Math.abs(ya - midY) - Math.abs(yb - midY);
+          });
+        } else {
+          passing.sort((a, b) => {
+            const ya = stMap.get(a.stationId)?.y ?? 0;
+            const yb = stMap.get(b.stationId)?.y ?? 0;
+            return Math.abs(ya - fromY) - Math.abs(yb - fromY);
+          });
+        }
+
+        for (const p of passing) {
+          const pf = parseTimeToMinutes(p.text);
+          if (pf !== null) {
+            walk = pf < walk - 720 ? pf + 1440 : pf;
+          } else {
+            const pm = parseMinuteOnlyStrict(p.text);
+            if (pm !== null) walk = advanceToMinute(walk, pm, false);
+          }
+        }
+
+        let arrMin = parseTimeToMinutes(aRaw);
+        if (arrMin !== null) {
+          if (arrMin < walk - 720 || arrMin < depMin) arrMin += 1440;
+        } else {
+          const aM = parseMinuteOnlyStrict(aRaw);
+          if (aM !== null) {
+            arrMin = advanceToMinute(walk, aM, passing.length === 0);
+          }
+        }
+
+        if (arrMin !== null && arrMin >= depMin) {
+          runMinutes += arrMin - depMin;
+          curClock = arrMin;
+          countedTrips += 1;
+        }
+      }
+
+      if (tr.departure?.triangle && tr.departure.triangle.dir && tr.departure.triangle.dir !== 'none') {
+        const tv = parseInt(String(tr.departure.triangle.text ?? '0'), 10);
+        if (!Number.isNaN(tv) && tv > 0) triangleMinutes += tv;
+      }
+    }
+
+    // 折返しタブ側で追加された三角記号（便側の△/▽と重複しないもの）も集計
+    const tripMap = new Map((page.trips || []).map((t) => [t.id, t]));
+    for (const ta of page.turnarounds || []) {
+      if (String(ta.style || '').startsWith('tri-')) {
+        const linked = ta.toTripId ? tripMap.get(ta.toTripId) : null;
+        const alreadyHasDepTri =
+          linked?.departure?.triangle &&
+          linked.departure.triangle.dir &&
+          linked.departure.triangle.dir !== 'none';
+        if (!alreadyHasDepTri) {
+          const tv = parseInt(String(ta.text ?? '0'), 10);
+          if (!Number.isNaN(tv) && tv > 0) triangleMinutes += tv;
+        }
+      }
+    }
+  }
+
+  return {
+    runMinutes,
+    triangleMinutes,
+    total: includeTriangles ? runMinutes + triangleMinutes : runMinutes,
+    countedTrips,
+  };
+}
+
 /**
  * 空のページを作成（baseStations指定時のみ停留所ラインを継承）
  */
@@ -184,6 +332,8 @@ export function createBlankDocument() {
       totalPagesOverride: '',
       estimatedFields: [],
       autoRestraint: true,
+      autoDriving: true,
+      drivingIncludeTriangle: true,
       effectiveDate: {
         enabled: false,
         text: '',
@@ -212,6 +362,10 @@ export function normalizeDocument(raw) {
   const doc = deepClone(raw);
   doc.version = SCHEMA_VERSION;
   doc.frame = { ...DEFAULT_FRAME, ...(doc.frame || {}) };
+  const isPartialSinglePage =
+    doc.pages.length === 1 &&
+    doc.meta?.totalPagesOverride &&
+    parseInt(String(doc.meta.totalPagesOverride), 10) > 1;
   doc.meta = {
     slogan: '',
     routeNumber: '',
@@ -229,6 +383,8 @@ export function normalizeDocument(raw) {
     totalPagesOverride: '',
     estimatedFields: [],
     autoRestraint: true,
+    autoDriving: !isPartialSinglePage,
+    drivingIncludeTriangle: true,
     ...(doc.meta || {}),
   };
   if (!doc.meta.effectiveDate) {

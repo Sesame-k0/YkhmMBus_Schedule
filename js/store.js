@@ -1,7 +1,7 @@
 /**
  * 行路表エディタのアプリケーション状態管理（Undo / localStorage自動保存対応）
  */
-import { deepClone, normalizeDocument } from './schema.js';
+import { deepClone, normalizeDocument, calcDrivingMinutes } from './schema.js';
 
 const STORAGE_KEY = 'ykhmmbus_schedule_doc_v2';
 const MAX_HISTORY = 30;
@@ -161,9 +161,20 @@ export function createStore(initialDoc) {
       notify('ui');
     },
 
-    mutate(mutator, { recordUndo = true, reason = 'doc' } = {}) {
+    mutate(mutator, { recordUndo = true, reason = 'doc', syncDriving = true } = {}) {
       if (recordUndo) pushUndo();
+      const prevDriving = doc.meta.drivingMinutes;
       mutator(doc, this.getPage(), pageIndex);
+      // 乗務自動補完がONかつ手動で乗務時分自体を書き換えた直後でない場合、全便から自動補完
+      if (syncDriving && doc.meta.autoDriving !== false && doc.meta.drivingMinutes === prevDriving) {
+        const calc = calcDrivingMinutes(doc, {
+          includeTriangles: doc.meta.drivingIncludeTriangle !== false,
+        });
+        doc.meta.drivingMinutes = calc.countedTrips > 0 ? String(calc.total) : '';
+        if (calc.countedTrips > 0 && Array.isArray(doc.meta.estimatedFields)) {
+          doc.meta.estimatedFields = doc.meta.estimatedFields.filter((f) => f !== 'drivingMinutes');
+        }
+      }
       if (pageIndex >= doc.pages.length) {
         pageIndex = Math.max(0, doc.pages.length - 1);
       }

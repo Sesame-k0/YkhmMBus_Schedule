@@ -7,7 +7,9 @@ import {
   genId,
   deepClone,
   calcRestraintMinutes,
+  getStandardBreakMinutes,
   calcWorkMinutesFromRestraint,
+  calcDrivingMinutes,
   generateManagementCode,
   decodeManagementCode,
   calcTurnaroundMinutes,
@@ -163,6 +165,27 @@ export function createEditor(container, store) {
     const m = doc.meta;
     const ed = m.effectiveDate || { enabled: false, text: '', position: 'top-left' };
 
+    const buildDutyBreakdown = (d) => {
+      const incTri = d.meta.drivingIncludeTriangle !== false;
+      const dr = calcDrivingMinutes(d, { includeTriangles: incTri });
+      const parts = [];
+      if (dr.countedTrips > 0) {
+        parts.push(
+          incTri
+            ? `乗務: 走行${dr.runMinutes}+△${dr.triangleMinutes}=${dr.total}分`
+            : `乗務: 走行${dr.runMinutes}分(△除く)`
+        );
+      }
+      const rVal = parseInt(String(d.meta.restraintMinutes ?? ''), 10);
+      if (!Number.isNaN(rVal)) {
+        const brk = getStandardBreakMinutes(rVal);
+        parts.push(`労働: ${rVal}−休憩${brk}=${Math.max(0, rVal - brk)}分`);
+      } else {
+        parts.push('労働基準: 360分超は休憩65分 / 以下0分');
+      }
+      return parts.join('｜');
+    };
+
     container.innerHTML = `
       <div class="sec">
         <div class="sec-head"><span class="sec-title">ヘッダー基本</span></div>
@@ -210,7 +233,11 @@ export function createEditor(container, store) {
       <div class="sec">
         <div class="sec-head">
           <span class="sec-title">勤務時間・距離</span>
-          <label class="chk"><input type="checkbox" id="chkAutoRestraint" ${m.autoRestraint !== false ? 'checked' : ''}>拘束自動計算</label>
+          <div class="inline-opts">
+            <label class="chk"><input type="checkbox" id="chkAutoRestraint" ${m.autoRestraint !== false ? 'checked' : ''}>拘束自動</label>
+            <label class="chk"><input type="checkbox" id="chkAutoDriving" ${m.autoDriving !== false ? 'checked' : ''}>乗務自動</label>
+            <label class="chk" title="発車前確認(△/▽)時分を乗務時分に含める（横浜市営バス実物準拠）"><input type="checkbox" id="chkDrivingTri" ${m.drivingIncludeTriangle !== false ? 'checked' : ''}>△含む</label>
+          </div>
         </div>
 
         <div class="grid-2">
@@ -229,14 +256,14 @@ export function createEditor(container, store) {
             <label>拘束時分 (分)</label>
             <div class="input-row">
               <input class="field-input" data-meta="restraintMinutes" id="inputRestraint" value="${esc(m.restraintMinutes)}">
-              <button type="button" class="btn-xs" id="btnCalcRestraint" title="退庁時刻 - 出勤時刻">算出</button>
+              <button type="button" class="btn-xs" id="btnCalcRestraint" title="退庁時刻 − 出勤時刻">算出</button>
             </div>
           </div>
           <div class="field">
             <label>労働時間 (分)</label>
             <div class="input-row">
               <input class="field-input" data-meta="workMinutes" id="inputWork" value="${esc(m.workMinutes)}">
-              <button type="button" class="btn-xs" id="btnCalcWork" title="拘束時分 - 65分">-65</button>
+              <button type="button" class="btn-xs" id="btnCalcWork" title="横浜市交通局規程: 拘束360分超は休憩65分控除、360分以下は0分控除">算出</button>
             </div>
           </div>
         </div>
@@ -244,13 +271,17 @@ export function createEditor(container, store) {
         <div class="grid-2">
           <div class="field">
             <label>乗務時分 (分)</label>
-            <input class="field-input" data-meta="drivingMinutes" value="${esc(m.drivingMinutes)}">
+            <div class="input-row">
+              <input class="field-input" data-meta="drivingMinutes" id="inputDriving" value="${esc(m.drivingMinutes)}">
+              <button type="button" class="btn-xs" id="btnCalcDriving" title="全便（営業＋回送）の走行時分＋発車前△/▽から算出">算出</button>
+            </div>
           </div>
           <div class="field">
             <label>総距離 (km)</label>
             <input class="field-input" data-meta="totalDistance" value="${esc(m.totalDistance)}">
           </div>
         </div>
+        <span class="code-preview" id="dutyBreakdownPreview">${esc(buildDutyBreakdown(doc))}</span>
       </div>
 
       <div class="sec">
@@ -317,6 +348,12 @@ export function createEditor(container, store) {
                 d.meta.estimatedFields = d.meta.estimatedFields.filter((f) => f !== 'totalPages');
               }
             }
+            if (key === 'drivingMinutes') {
+              // 手動入力したら自動上書きをOFFにして入力値を維持
+              d.meta.autoDriving = false;
+              const chk = container.querySelector('#chkAutoDriving');
+              if (chk) chk.checked = false;
+            }
             if ((key === 'clockIn' || key === 'clockOut') && d.meta.autoRestraint !== false) {
               const r = calcRestraintMinutes(d.meta.clockIn, d.meta.clockOut);
               if (r !== null) {
@@ -326,18 +363,62 @@ export function createEditor(container, store) {
                 if (rEl) rEl.value = String(r);
               }
             }
+            if (key === 'clockIn' && d.meta.autoDriving !== false) {
+              const dr = calcDrivingMinutes(d, { includeTriangles: d.meta.drivingIncludeTriangle !== false });
+              if (dr.countedTrips > 0) {
+                d.meta.drivingMinutes = String(dr.total);
+                const dEl = container.querySelector('#inputDriving');
+                if (dEl) dEl.value = String(dr.total);
+              }
+            }
+            if (key === 'clockIn' || key === 'clockOut' || key === 'restraintMinutes' || key === 'drivingMinutes') {
+              const bd = container.querySelector('#dutyBreakdownPreview');
+              if (bd) bd.textContent = buildDutyBreakdown(d);
+            }
             if (key === 'code') {
               const prev = container.querySelector('#codeDecodePreview');
               if (prev) prev.textContent = decodeManagementCode(input.value);
             }
           },
-          { recordUndo: false, reason: 'live' }
+          { recordUndo: false, reason: 'live', syncDriving: false }
         );
       });
     });
 
     container.querySelector('#chkAutoRestraint').addEventListener('change', (e) => {
-      store.mutate((d) => { d.meta.autoRestraint = e.target.checked; }, { recordUndo: false, reason: 'live' });
+      store.mutate((d) => { d.meta.autoRestraint = e.target.checked; }, { recordUndo: false, reason: 'live', syncDriving: false });
+    });
+
+    container.querySelector('#chkAutoDriving').addEventListener('change', (e) => {
+      store.mutate(
+        (d) => {
+          d.meta.autoDriving = e.target.checked;
+          if (e.target.checked) {
+            const dr = calcDrivingMinutes(d, { includeTriangles: d.meta.drivingIncludeTriangle !== false });
+            if (dr.countedTrips > 0) {
+              d.meta.drivingMinutes = String(dr.total);
+              d.meta.estimatedFields = (d.meta.estimatedFields || []).filter((f) => f !== 'drivingMinutes');
+            }
+          }
+        },
+        { recordUndo: false, syncDriving: false }
+      );
+    });
+
+    container.querySelector('#chkDrivingTri').addEventListener('change', (e) => {
+      store.mutate(
+        (d) => {
+          d.meta.drivingIncludeTriangle = e.target.checked;
+          if (d.meta.autoDriving !== false) {
+            const dr = calcDrivingMinutes(d, { includeTriangles: e.target.checked });
+            if (dr.countedTrips > 0) {
+              d.meta.drivingMinutes = String(dr.total);
+              d.meta.estimatedFields = (d.meta.estimatedFields || []).filter((f) => f !== 'drivingMinutes');
+            }
+          }
+        },
+        { recordUndo: false, syncDriving: false }
+      );
     });
 
     container.querySelector('#btnGenCode').addEventListener('click', () => {
@@ -348,7 +429,7 @@ export function createEditor(container, store) {
           groupCode: d.meta.groupCode || '01',
           runNumber: d.meta.runNumber,
         });
-      });
+      }, { syncDriving: false });
     });
 
     container.querySelector('#btnCalcRestraint').addEventListener('click', () => {
@@ -358,16 +439,26 @@ export function createEditor(container, store) {
       store.mutate((docMut) => {
         docMut.meta.restraintMinutes = String(r);
         docMut.meta.estimatedFields = (docMut.meta.estimatedFields || []).filter((f) => f !== 'restraintMinutes');
-      });
+      }, { syncDriving: false });
     });
 
     container.querySelector('#btnCalcWork').addEventListener('click', () => {
       const d = store.getDoc();
-      const w = calcWorkMinutesFromRestraint(d.meta.restraintMinutes, 65);
+      const w = calcWorkMinutesFromRestraint(d.meta.restraintMinutes);
       if (w === null) return;
       store.mutate((docMut) => {
         docMut.meta.workMinutes = String(w);
-      });
+      }, { syncDriving: false });
+    });
+
+    container.querySelector('#btnCalcDriving').addEventListener('click', () => {
+      const d = store.getDoc();
+      const dr = calcDrivingMinutes(d, { includeTriangles: d.meta.drivingIncludeTriangle !== false });
+      if (dr.countedTrips === 0) return;
+      store.mutate((docMut) => {
+        docMut.meta.drivingMinutes = String(dr.total);
+        docMut.meta.estimatedFields = (docMut.meta.estimatedFields || []).filter((f) => f !== 'drivingMinutes');
+      }, { syncDriving: false });
     });
 
     container.querySelector('#chkEdEnabled').addEventListener('change', (e) => {
