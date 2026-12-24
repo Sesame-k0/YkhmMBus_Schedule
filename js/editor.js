@@ -169,15 +169,16 @@ export function createEditor(container, store) {
         <div class="grid-3">
           <div class="field">
             <label>系統番号</label>
-            <input class="field-input" data-meta="routeNumber" value="${esc(m.routeNumber)}">
+            <input class="field-input" data-meta="routeNumber" placeholder="41" value="${esc(m.routeNumber)}">
           </div>
           <div class="field">
             <label>行路番号</label>
-            <input class="field-input" data-meta="runNumber" value="${esc(m.runNumber)}">
+            <input class="field-input" data-meta="runNumber" placeholder="A1" value="${esc(m.runNumber)}">
           </div>
           <div class="field">
             <label>曜日</label>
             <select class="field-select" data-meta="dayType">
+              <option value="" ${!m.dayType ? 'selected' : ''}>(未選択)</option>
               <option value="平" ${m.dayType === '平' ? 'selected' : ''}>平</option>
               <option value="土" ${m.dayType === '土' ? 'selected' : ''}>土</option>
               <option value="休" ${m.dayType === '休' ? 'selected' : ''}>休</option>
@@ -202,7 +203,7 @@ export function createEditor(container, store) {
 
         <div class="field">
           <label>上部スローガン</label>
-          <input class="field-input" data-meta="slogan" value="${esc(m.slogan)}">
+          <input class="field-input" data-meta="slogan" placeholder="車内点検の徹底" value="${esc(m.slogan)}">
         </div>
       </div>
 
@@ -443,9 +444,12 @@ export function createEditor(container, store) {
           <button type="button" class="btn-xs" id="btnAddStation">+ 停留所追加</button>
         </div>
         <div class="list-stack" id="stationList">
-          ${stations
-            .map(
-              (st, idx) => `
+          ${
+            stations.length === 0
+              ? '<span class="code-preview">「+ 停留所追加」から追加してください。</span>'
+              : stations
+                  .map(
+                    (st, idx) => `
             <div class="item-box ${st.id === selStId ? 'selected' : ''}" data-st-idx="${idx}">
               <div class="item-head">
                 <span class="item-title">#${idx + 1} ${esc(st.label || '(無記名ライン)')}</span>
@@ -486,8 +490,10 @@ export function createEditor(container, store) {
                 <div class="field">
                   <label>文字色</label>
                   <select class="field-select" data-st-field="labelColor">
-                    <option value="#111417" ${(st.labelColor || '#111417') !== '#c93830' ? 'selected' : ''}>黒</option>
+                    <option value="#111417" ${!st.labelColor || st.labelColor === '#111417' ? 'selected' : ''}>黒</option>
                     <option value="#c93830" ${st.labelColor === '#c93830' ? 'selected' : ''}>赤</option>
+                    <option value="#2e7d32" ${st.labelColor === '#2e7d32' ? 'selected' : ''}>緑</option>
+                    <option value="#2d58a8" ${st.labelColor === '#2d58a8' ? 'selected' : ''}>青</option>
                   </select>
                 </div>
               </div>
@@ -496,16 +502,16 @@ export function createEditor(container, store) {
               </div>
             </div>
           `
-            )
-            .join('')}
+                  )
+                  .join('')
+          }
         </div>
       </div>
     `;
 
     container.querySelector('#btnAddStation').addEventListener('click', () => {
       store.mutate((d, p) => {
-        const lastY = p.stations.length > 0 ? p.stations[p.stations.length - 1].y : 400;
-        const nextY = Math.min(960, lastY + 55);
+        const nextY = p.stations.length > 0 ? Math.min(960, p.stations[p.stations.length - 1].y + 55) : 300;
         p.stations.push({
           id: genId('st'),
           label: '新停留所',
@@ -613,9 +619,11 @@ export function createEditor(container, store) {
     const trip = trips.find((t) => t.id === selId) || null;
 
     const stOptions = (selectedId) =>
-      stations
-        .map((st, idx) => `<option value="${esc(st.id)}" ${st.id === selectedId ? 'selected' : ''}>${esc(stationDisplayName(st, idx))}</option>`)
-        .join('');
+      stations.length === 0
+        ? '<option value="">(停留所未登録)</option>'
+        : stations
+            .map((st, idx) => `<option value="${esc(st.id)}" ${st.id === selectedId ? 'selected' : ''}>${esc(stationDisplayName(st, idx))}</option>`)
+            .join('');
 
     container.innerHTML = `
       <div class="sec">
@@ -663,7 +671,7 @@ export function createEditor(container, store) {
           toStationId: toId,
           xStart: baseX,
           xEnd: Math.min(1360, baseX + 20),
-          badge: { enabled: true, text: d.meta.routeNumber || '41', w: 46, h: 48, bg: '#2b2f34', color: '#ffffff' },
+          badge: { enabled: true, text: d.meta.routeNumber || '', w: 46, h: 48, bg: '#2b2f34', color: '#ffffff' },
           departure: { text: '800', highlight: true, redBorder: false, label: '', triangle: { dir: 'none', text: '2' } },
           arrival: { text: '40' },
           passing: [],

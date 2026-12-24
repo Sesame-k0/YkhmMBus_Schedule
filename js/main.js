@@ -1,5 +1,5 @@
 import { PRESETS } from './data/index.js';
-import { createBlankDocument, deepClone, normalizeDocument } from './schema.js';
+import { createBlankDocument, createBlankPage, normalizeDocument } from './schema.js';
 import { detectMsPGothic } from './fontDetect.js';
 import { createStore } from './store.js';
 import { renderScheduleSVG } from './renderer.js';
@@ -14,7 +14,10 @@ const hasMsPGothic = detectMsPGothic(forceNoMsPGothic);
 // Bare rendering mode for automated pixel-overlay verification (?bare=1&preset=...)
 if (params.get('bare') === '1') {
   const presetId = params.get('preset');
-  const doc = PRESETS.find((p) => p.id === presetId) || PRESETS[0];
+  const doc =
+    presetId === 'blank'
+      ? createBlankDocument()
+      : PRESETS.find((p) => p.id === presetId) || PRESETS[0];
   const pageIdx = Math.max(0, parseInt(params.get('page') || '0', 10) || 0);
   document.body.innerHTML = '';
   document.body.style.margin = '0';
@@ -41,7 +44,9 @@ function initApp() {
 
   // Preset query parameter or restore saved doc
   const presetParam = params.get('preset');
-  if (presetParam) {
+  if (presetParam === 'blank') {
+    store.loadDocument(createBlankDocument(), { save: false });
+  } else if (presetParam) {
     const found = PRESETS.find((p) => p.id === presetParam);
     if (found) store.loadDocument(found, { save: false });
   } else {
@@ -121,10 +126,7 @@ function initApp() {
     addBtn.title = '面を追加';
     addBtn.addEventListener('click', () => {
       store.mutate((d, p) => {
-        const blank = createBlankDocument().pages[0];
-        blank.stations = deepClone(p.stations);
-        blank.trips = [];
-        blank.turnarounds = [];
+        const blank = createBlankPage(p.stations);
         d.pages.push(blank);
         if (d.pages.length === 2 && d.pages[0].backArrow) {
           d.pages[0].backArrow.enabled = true;

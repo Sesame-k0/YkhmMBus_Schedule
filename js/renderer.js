@@ -156,7 +156,7 @@ function createTextFactory(diagramFont) {
   return { scaledText, verticalText };
 }
 
-function drawDoubleSegment(seg, color, lineWidth = 4.5, gap = 10.2) {
+function drawDoubleSegment(seg, color, lineWidth = 4.5, gap = 10.2, color2 = null) {
   const g = el('g');
   const dx = seg.x2 - seg.x1;
   const dy = seg.y2 - seg.y1;
@@ -172,7 +172,7 @@ function drawDoubleSegment(seg, color, lineWidth = 4.5, gap = 10.2) {
         y1: (seg.y1 + ny * off * sign).toFixed(1),
         x2: (seg.x2 + nx * off * sign).toFixed(1),
         y2: (seg.y2 + ny * off * sign).toFixed(1),
-        stroke: color,
+        stroke: sign === -1 ? color : color2 || color,
         'stroke-width': lineWidth,
         'stroke-linecap': 'butt',
       })
@@ -483,62 +483,72 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     );
   }
 
-  headerG.appendChild(
-    scaledText({
-      text: String(meta.routeNumber ?? ''),
-      x: 207,
-      y: 146,
-      size: 82,
-      weight: 400,
-      color: '#111417',
-      scaleX: 1.04,
-      letterSpacing: 3,
-      strokeWidth: 0.5,
-    })
-  );
-  headerG.appendChild(
-    scaledText({ text: '系', x: 284, y: 124, size: 24, weight: 400, color: '#111417' })
-  );
-  headerG.appendChild(
-    scaledText({ text: '統', x: 308, y: 147, size: 24, weight: 400, color: '#111417' })
-  );
+  const routeStr = String(meta.routeNumber ?? '').trim();
+  if (routeStr !== '') {
+    const isLongRoute = [...routeStr].length >= 3;
+    headerG.appendChild(
+      scaledText({
+        text: routeStr,
+        x: isLongRoute ? 186 : 207,
+        y: 146,
+        size: 82,
+        weight: 400,
+        color: '#111417',
+        scaleX: isLongRoute ? 0.86 : 1.04,
+        letterSpacing: isLongRoute ? 1 : 3,
+        strokeWidth: 0.5,
+      })
+    );
+    headerG.appendChild(
+      scaledText({ text: '系', x: isLongRoute ? 290 : 284, y: 124, size: 24, weight: 400, color: '#111417' })
+    );
+    headerG.appendChild(
+      scaledText({ text: '統', x: isLongRoute ? 314 : 308, y: 147, size: 24, weight: 400, color: '#111417' })
+    );
+  }
 
-  // Run number badge (auto-fit font size preserving aspect ratio for 3+ full-width chars)
-  const runBox = { x: 445, y: 55, w: 228, h: 76 };
-  headerG.appendChild(
-    el('rect', { x: runBox.x, y: runBox.y, width: runBox.w, height: runBox.h, fill: '#2b2f34' })
-  );
-  const runMetrics = computeRunNumberMetrics(meta.runNumber, diagramFont, runBox.w, runBox.y, runBox.h);
-  headerG.appendChild(
-    scaledText({
-      text: String(meta.runNumber ?? ''),
-      x: runMetrics.isFitted ? runBox.x + runBox.w / 2 : runBox.x + runBox.w / 2 + 3,
-      y: runMetrics.y,
-      size: runMetrics.size,
-      weight: 400,
-      color: '#ffffff',
-      scaleX: runMetrics.scaleX,
-      letterSpacing: runMetrics.letterSpacing,
-    })
-  );
+  // Run number badge (auto-fit font size preserving aspect ratio for 3+ full-width chars; omitted when blank)
+  const runStr = String(meta.runNumber ?? '').trim();
+  if (runStr !== '') {
+    const runBox = { x: 445, y: 55, w: 228, h: 76 };
+    headerG.appendChild(
+      el('rect', { x: runBox.x, y: runBox.y, width: runBox.w, height: runBox.h, fill: '#2b2f34' })
+    );
+    const runMetrics = computeRunNumberMetrics(runStr, diagramFont, runBox.w, runBox.y, runBox.h);
+    headerG.appendChild(
+      scaledText({
+        text: runStr,
+        x: runMetrics.isFitted ? runBox.x + runBox.w / 2 : runBox.x + runBox.w / 2 + 3,
+        y: runMetrics.y,
+        size: runMetrics.size,
+        weight: 400,
+        color: '#ffffff',
+        scaleX: runMetrics.scaleX,
+        letterSpacing: runMetrics.letterSpacing,
+      })
+    );
+  }
 
-  // Day type badge
-  const dayColors = { '休': '#df2026', '平': '#383d44', '土': '#1d5ec4' };
-  const dayBg = dayColors[meta.dayType] || '#383d44';
-  headerG.appendChild(
-    el('rect', { x: 774, y: 32, width: 101, height: 75, fill: dayBg })
-  );
-  headerG.appendChild(
-    scaledText({
-      text: String(meta.dayType ?? '平'),
-      x: 824.5,
-      y: 95,
-      size: 76,
-      weight: 400,
-      color: '#ffffff',
-      scaleX: 1.0,
-    })
-  );
+  // Day type badge (omitted when blank)
+  const dayStr = String(meta.dayType ?? '').trim();
+  if (dayStr !== '') {
+    const dayColors = { '休': '#df2026', '平': '#383d44', '土': '#1d5ec4' };
+    const dayBg = dayColors[dayStr] || '#383d44';
+    headerG.appendChild(
+      el('rect', { x: 774, y: 32, width: 101, height: 75, fill: dayBg })
+    );
+    headerG.appendChild(
+      scaledText({
+        text: dayStr,
+        x: 824.5,
+        y: 95,
+        size: 76,
+        weight: 400,
+        color: '#ffffff',
+        scaleX: 1.0,
+      })
+    );
+  }
 
   if (meta.totalDistance !== undefined && meta.totalDistance !== null && String(meta.totalDistance) !== '') {
     headerG.appendChild(
@@ -550,15 +560,17 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
   }
 
   if (meta.code) {
+    const codeStr = String(meta.code);
+    const codeFit = codeStr.length > 8 ? 0.86 * (8.4 / codeStr.length) : 0.86;
     headerG.appendChild(
       scaledText({
-        text: String(meta.code),
-        x: 1044,
+        text: codeStr,
+        x: 1015 + (codeStr.length > 8 ? 10 : 29),
         y: 86,
         size: 49,
         weight: 700,
-        color: '#111417',
-        scaleX: 0.86 * numFit,
+        color: meta.codeColor || '#111417',
+        scaleX: codeFit * numFit,
         letterSpacing: 0,
         strokeWidth: 0.5,
       })
@@ -833,7 +845,8 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     const toSt = stationMap.get(trip.toStationId);
     const yFrom = trip.yStart ?? (fromSt ? fromSt.y : 656);
     const yTo = trip.yEnd ?? (toSt ? toSt.y : 930);
-    const upward = yFrom > yTo;
+    const upward = trip.vTurn?.enabled ? segs[0].y1 > segs[0].y2 : yFrom > yTo;
+    const arrUpward = trip.vTurn?.enabled ? segs[segs.length - 1].y1 > segs[segs.length - 1].y2 : upward;
     const isSelected = !forExport && selectedTripId && trip.id === selectedTripId;
 
     // Subtle selection band behind trip
@@ -858,7 +871,7 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
     for (const seg of segs) {
       if (trip.kind === 'double') {
         linesG.appendChild(
-          drawDoubleSegment(seg, trip.color || '#2e9e26', trip.lineWidth ?? 4.5, trip.gap ?? 10.4)
+          drawDoubleSegment(seg, trip.color || '#2e9e26', trip.lineWidth ?? 4.5, trip.gap ?? 10.4, trip.color2 || null)
         );
       } else if (trip.kind === 'dotted') {
         linesG.appendChild(
@@ -1085,7 +1098,7 @@ export function renderScheduleSVG(doc, pageIndex = 0, options = {}) {
       const aSize = arr.size ?? (isDeadhead ? 31 : 43);
       const aWeight = arr.weight ?? (isDeadhead ? 400 : 700);
       const ax = arr.x ?? trip.xEnd;
-      const ay = arr.y ?? (upward ? yTo - 12 : yTo + Math.round(aSize * 0.95) + 9);
+      const ay = arr.y ?? (arrUpward ? yTo - 12 : yTo + Math.round(aSize * 0.95) + 9);
       const arrNode = scaledText({
         text: String(arr.text),
         x: ax,

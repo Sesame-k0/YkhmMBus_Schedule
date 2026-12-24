@@ -4,7 +4,7 @@
 export const kohoku41A6Wkd = {
   version: 2,
   id: 'kohoku-41-a6-wkd',
-  name: '41系統 A6（平）10410106',
+  name: '【港北】41系統 A6（平）10410106',
   depot: '港北営業所',
 
   frame: {

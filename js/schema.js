@@ -134,25 +134,16 @@ export function calcTurnaroundMinutes(arrivalRaw, departureRaw, triangleDeduct =
 }
 
 /**
- * 港北標準の停留所セットで空のページを作成
+ * 空のページを作成（baseStations指定時のみ停留所ラインを継承）
  */
 export function createBlankPage(baseStations = null) {
-  const stations = baseStations
-    ? deepClone(baseStations).map((st, idx) => ({
-        ...st,
-        id: st.id || `st-${idx + 1}`,
-      }))
-    : [
-        { id: 'st-kawa', label: '川向町', y: 400, labelSize: 29, labelScaleX: 1.0, labelWeight: 700, labelDy: 10, lineType: 'dot', lineStartX: 220, lineEndX: 1425 },
-        { id: 'st-nippa', label: '新羽駅', y: 455, labelSize: 29, labelScaleX: 1.0, labelWeight: 700, labelDy: 10, lineType: 'dash', lineStartX: 220, lineEndX: 1425 },
-        { id: 'st-okura', label: '大倉山駅', y: 565, labelSize: 29, labelScaleX: 1.0, labelWeight: 700, labelDy: 10, lineType: 'dash', lineStartX: 220, lineEndX: 1425 },
-        { id: 'st-shinyoko', label: '新横浜駅', y: 675, labelSize: 29, labelScaleX: 1.0, labelWeight: 700, labelDy: 10, lineType: 'dot', lineStartX: 220, lineEndX: 1425 },
-        { id: 'st-shako', label: '港北車庫', y: 730, labelSize: 29, labelScaleX: 1.0, labelWeight: 700, labelColor: '#c93830', labelDy: 10, lineType: 'dash', lineStartX: 220, lineEndX: 1425 },
-        { id: 'st-kikuna', label: '菊名駅', y: 785, labelSize: 29, labelScaleX: 1.0, labelWeight: 700, labelDy: 10, lineType: 'dash', lineStartX: 220, lineEndX: 1425 },
-        { id: 'st-kikunasho', label: '菊名小', y: 840, labelSize: 29, labelScaleX: 1.0, labelWeight: 700, labelDy: 10, lineType: 'dash', lineStartX: 220, lineEndX: 1425 },
-        { id: 'st-hozoin', label: '宝蔵院前', y: 895, labelSize: 29, labelScaleX: 1.0, labelWeight: 700, labelDy: 10, lineType: 'dash', lineStartX: 220, lineEndX: 1425 },
-        { id: 'st-tsurumi', label: '鶴見西口', y: 950, labelSize: 29, labelScaleX: 1.0, labelWeight: 700, labelDy: 10, lineType: 'dot', lineStartX: 220, lineEndX: 1425 },
-      ];
+  const stations =
+    Array.isArray(baseStations) && baseStations.length > 0
+      ? deepClone(baseStations).map((st, idx) => ({
+          ...st,
+          id: st.id || `st-${idx + 1}`,
+        }))
+      : [];
 
   return {
     id: genId('page'),
@@ -167,60 +158,35 @@ export function createBlankPage(baseStations = null) {
 }
 
 /**
- * 新規作成用の白紙行路表（港北41系統ベース）
+ * 新規作成用のまっさらな行路表ドキュメント
  */
 export function createBlankDocument() {
-  const page1 = createBlankPage();
-  page1.trips.push({
-    id: genId('trip'),
-    kind: 'solid',
-    color: '#16181a',
-    width: 10,
-    fromStationId: 'st-shinyoko',
-    toStationId: 'st-tsurumi',
-    xStart: 420,
-    xEnd: 440,
-    badge: { enabled: true, text: '41', y: 785, w: 46, h: 48, bg: '#2b2f34', color: '#ffffff' },
-    departure: {
-      text: '700',
-      highlight: true,
-      redBorder: false,
-      label: '',
-      triangle: { dir: 'down', text: '2' },
-    },
-    arrival: { text: '40' },
-    passing: [
-      { id: genId('pass'), stationId: 'st-kikuna', text: '12', side: 'right' },
-      { id: genId('pass'), stationId: 'st-hozoin', text: '25', side: 'right' },
-    ],
-  });
-
   return {
     version: SCHEMA_VERSION,
     id: genId('doc'),
-    name: '新規行路表（港北ベース）',
-    depot: '港北営業所',
+    name: '新規行路表',
+    depot: '',
     frame: { ...DEFAULT_FRAME },
     meta: {
-      slogan: '車内点検の徹底',
-      routeNumber: '41',
-      runNumber: 'A1',
-      dayType: '平',
+      slogan: '',
+      routeNumber: '',
+      runNumber: '',
+      dayType: '',
       groupCode: '01',
-      code: '10410101',
-      totalDistance: '50',
-      workMinutes: '405',
-      clockIn: '600',
-      clockOut: '1350',
-      restraintMinutes: '470',
-      drivingMinutes: '310',
+      code: '',
+      totalDistance: '',
+      workMinutes: '',
+      clockIn: '',
+      clockOut: '',
+      restraintMinutes: '',
+      drivingMinutes: '',
       pageOverride: '',
       totalPagesOverride: '',
       estimatedFields: [],
       autoRestraint: true,
       effectiveDate: {
-        enabled: true,
-        text: 'R7.3.15',
+        enabled: false,
+        text: '',
         position: 'bottom-left',
         x: 72,
         y: 976,
@@ -232,7 +198,7 @@ export function createBlankDocument() {
         strokeWidth: 1.6,
       },
     },
-    pages: [page1],
+    pages: [createBlankPage()],
   };
 }
 
@@ -247,10 +213,10 @@ export function normalizeDocument(raw) {
   doc.version = SCHEMA_VERSION;
   doc.frame = { ...DEFAULT_FRAME, ...(doc.frame || {}) };
   doc.meta = {
-    slogan: '車内点検の徹底',
-    routeNumber: '41',
-    runNumber: 'A1',
-    dayType: '平',
+    slogan: '',
+    routeNumber: '',
+    runNumber: '',
+    dayType: '',
     groupCode: extractGroupCode(doc.meta?.code),
     code: '',
     totalDistance: '',

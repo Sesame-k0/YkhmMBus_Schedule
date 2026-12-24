@@ -5,7 +5,7 @@
 export const kohoku41P11Hol = {
   version: 2,
   id: 'kohoku-41-p11-hol',
-  name: '41系統 P11（休）30410611',
+  name: '【港北】41系統 P11（休）30410611',
   depot: '港北営業所',
 
   frame: {
